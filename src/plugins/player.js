@@ -71,6 +71,69 @@ import { registerPlugin } from '@capacitor/core'
  */
 
 /**
+ * @typedef {'phone' | 'h30'} CastTarget
+ */
+
+/**
+ * @typedef {Object} CastState
+ * @property {CastTarget} outputTarget
+ * @property {string} haUrl
+ * @property {boolean} hasToken
+ * @property {boolean} connected
+ * @property {boolean} btConnected
+ * @property {number} volume
+ * @property {number} maxVolume
+ * @property {string | null} error
+ */
+
+/**
+ * @typedef {Object} CastSettings
+ * @property {string} haUrl
+ * @property {boolean} hasToken
+ * @property {string} haToken
+ */
+
+/**
+ * @typedef {Object} CastTestResult
+ * @property {boolean} ok
+ * @property {boolean} haReachable
+ * @property {boolean} btConnected
+ * @property {number} volume
+ * @property {number} maxVolume
+ * @property {string | null} error
+ */
+
+/**
+ * @typedef {Object} HaFolder
+ * @property {string} id
+ * @property {string} label
+ */
+
+/**
+ * @typedef {Object} HaUploadTrackResult
+ * @property {boolean} saved
+ * @property {boolean} skipped
+ * @property {string} folder
+ * @property {string} filename
+ */
+
+/**
+ * @typedef {Object} HaUploadPlaylistResult
+ * @property {number} total
+ * @property {number} saved
+ * @property {number} skipped
+ * @property {number} failed
+ */
+
+/**
+ * @typedef {Object} HaUploadProgress
+ * @property {number} done
+ * @property {number} total
+ * @property {string} currentTitle
+ * @property {number} failed
+ */
+
+/**
  * @typedef {Object} PlayerPlugin
  * @property {() => Promise<PlayerSnapshot>} getPlayerState
  *   Always a live read off the native controller — never a cached value.
@@ -181,12 +244,18 @@ import { registerPlugin } from '@capacitor/core'
  *   version — a detail the caller never needs to branch on differently, but should know
  *   exists, the same way `setAsRingtone`'s own outcome can redirect the user to system
  *   Settings.
- * @property {(eventName: 'playerState', listener: (event: PlayerSnapshot) => void) => Promise<import('@capacitor/core').PluginListenerHandle>} addListener
- *   Also fires for `eventName: 'trackUnavailable'` with a {@link PlayerTrackUnavailable}
- *   payload: emitted whenever the native controller fails to play a queue item (deleted/
- *   permission-revoked file) and automatically skips ahead to the next item — the queue
- *   never stalls silently. Separate from `playerState`; a `playerState` update for the
- *   now-current item still follows immediately after.
+ * @property {() => Promise<CastState>} getCastState
+ * @property {() => Promise<CastSettings>} getCastSettings
+ * @property {(options: { haUrl: string, haToken: string }) => Promise<CastTestResult>} saveAndTestCastSettings
+ * @property {(options: { target: CastTarget }) => Promise<CastState>} setOutputTarget
+ * @property {(options: { level: number }) => Promise<CastState>} setCastVolume
+ * @property {() => Promise<{ folders: HaFolder[] }>} listHaFolders
+ * @property {(options: { uri: string, folder: string, filename: string }) => Promise<HaUploadTrackResult>} sendTrackToHa
+ * @property {(options: { uris: string[], folder: string }) => Promise<HaUploadPlaylistResult>} sendPlaylistToHa
+ * @property {((eventName: 'playerState', listener: (event: PlayerSnapshot) => void) => Promise<import('@capacitor/core').PluginListenerHandle>)
+ *   & ((eventName: 'trackUnavailable', listener: (event: PlayerTrackUnavailable) => void) => Promise<import('@capacitor/core').PluginListenerHandle>)
+ *   & ((eventName: 'castState', listener: (event: CastState) => void) => Promise<import('@capacitor/core').PluginListenerHandle>)
+ *   & ((eventName: 'haUploadProgress', listener: (event: HaUploadProgress) => void) => Promise<import('@capacitor/core').PluginListenerHandle>)} addListener
  */
 
 /** @type {PlayerPlugin} */

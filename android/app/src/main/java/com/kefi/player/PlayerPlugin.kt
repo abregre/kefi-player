@@ -58,7 +58,9 @@ class PlayerPlugin : Plugin() {
         // a user-gesture-originated plugin call (see its header comment) — never from
         // load(), which can run before any user interaction.
         PlayerController.onState = { snapshot ->
-            notifyListeners("playerState", snapshot.toJSObject())
+            if (!CastController.isActive) {
+                notifyListeners("playerState", snapshot.toJSObject())
+            }
         }
         PlayerController.onTrackUnavailable = { uri, reason ->
             notifyListeners(
@@ -69,11 +71,21 @@ class PlayerPlugin : Plugin() {
                 },
             )
         }
+        CastController.onPlayerState = { snapshot ->
+            if (CastController.isActive) {
+                notifyListeners("playerState", snapshot.toJSObject())
+            }
+        }
+        CastController.onCastState = { state ->
+            notifyListeners("castState", state.toJSObject())
+        }
     }
 
     override fun handleOnDestroy() {
         PlayerController.onState = null
         PlayerController.onTrackUnavailable = null
+        CastController.onPlayerState = null
+        CastController.onCastState = null
         // Unbind from PlaybackService. Without this the app-scoped MediaController keeps the
         // service bound for the whole process lifetime, and a bound service cannot be
         // destroyed — so closing the app left a foreground notification nobody could dismiss.
@@ -92,7 +104,7 @@ class PlayerPlugin : Plugin() {
         // Safe against the Activity-recreation path this same callback serves (T8's renderer
         // death): a stopped service is restarted by the next plugin call, and T12's persisted
         // queue/index/position comes straight back — paused, which is what it already was.
-        if (!wasPlaying) {
+        if (!wasPlaying && !CastController.isActive) {
             context.stopService(Intent(context, PlaybackService::class.java))
         }
     }
@@ -237,7 +249,12 @@ class PlayerPlugin : Plugin() {
         App.scope.launch {
             try {
                 // Always a live read off the controller — never a cached value.
-                call.resolve(PlayerController.snapshot().toJSObject())
+                val snapshot = if (CastController.isActive) {
+                    CastController.snapshot()
+                } else {
+                    PlayerController.snapshot()
+                }
+                call.resolve(snapshot.toJSObject())
             } catch (t: Throwable) {
                 call.rejectWith("Could not read player state: ${t.message}", t)
             }
@@ -275,8 +292,13 @@ class PlayerPlugin : Plugin() {
                         .build()
                 }
                 PlaylistContinuation.setSourcePlaylistId(context, null)
-                PlayerController.play(item)
-                call.resolve(PlayerController.snapshot().toJSObject())
+                val snapshot = if (CastController.isActive) {
+                    CastController.play(context, item)
+                } else {
+                    PlayerController.play(item)
+                    PlayerController.snapshot()
+                }
+                call.resolve(snapshot.toJSObject())
             } catch (t: Throwable) {
                 call.rejectWith("Could not play track: ${t.message}", t)
             }
@@ -287,8 +309,13 @@ class PlayerPlugin : Plugin() {
     fun pause(call: PluginCall) {
         App.scope.launch {
             try {
-                PlayerController.pause()
-                call.resolve(PlayerController.snapshot().toJSObject())
+                val snapshot = if (CastController.isActive) {
+                    CastController.pause(context)
+                } else {
+                    PlayerController.pause()
+                    PlayerController.snapshot()
+                }
+                call.resolve(snapshot.toJSObject())
             } catch (t: Throwable) {
                 call.rejectWith("Could not pause: ${t.message}", t)
             }
@@ -299,8 +326,13 @@ class PlayerPlugin : Plugin() {
     fun resume(call: PluginCall) {
         App.scope.launch {
             try {
-                PlayerController.resume()
-                call.resolve(PlayerController.snapshot().toJSObject())
+                val snapshot = if (CastController.isActive) {
+                    CastController.resume(context)
+                } else {
+                    PlayerController.resume()
+                    PlayerController.snapshot()
+                }
+                call.resolve(snapshot.toJSObject())
             } catch (t: Throwable) {
                 call.rejectWith("Could not resume: ${t.message}", t)
             }
@@ -321,8 +353,13 @@ class PlayerPlugin : Plugin() {
 
         App.scope.launch {
             try {
-                PlayerController.seek(positionMs)
-                call.resolve(PlayerController.snapshot().toJSObject())
+                val snapshot = if (CastController.isActive) {
+                    CastController.seek(context, positionMs)
+                } else {
+                    PlayerController.seek(positionMs)
+                    PlayerController.snapshot()
+                }
+                call.resolve(snapshot.toJSObject())
             } catch (t: Throwable) {
                 call.rejectWith("Could not seek: ${t.message}", t)
             }
@@ -353,8 +390,13 @@ class PlayerPlugin : Plugin() {
                     (0 until uris.length()).map { uris.getString(it) },
                 )
                 PlaylistContinuation.setSourcePlaylistId(context, playlistId)
-                PlayerController.setQueue(items, startIndex)
-                call.resolve(PlayerController.snapshot().toJSObject())
+                val snapshot = if (CastController.isActive) {
+                    CastController.setQueue(context, items, startIndex)
+                } else {
+                    PlayerController.setQueue(items, startIndex)
+                    PlayerController.snapshot()
+                }
+                call.resolve(snapshot.toJSObject())
             } catch (t: Throwable) {
                 call.rejectWith("Could not set queue: ${t.message}", t)
             }
@@ -365,7 +407,11 @@ class PlayerPlugin : Plugin() {
     fun getQueue(call: PluginCall) {
         App.scope.launch {
             try {
-                val queue = PlayerController.getQueue()
+                val queue = if (CastController.isActive) {
+                    CastController.getQueue()
+                } else {
+                    PlayerController.getQueue()
+                }
                 val items = JSArray()
                 queue.entries.forEach { entry ->
                     items.put(
@@ -398,13 +444,22 @@ class PlayerPlugin : Plugin() {
         }
         App.scope.launch {
             try {
-                val currentIndex = PlayerController.snapshot().currentIndex
+                val currentIndex = if (CastController.isActive) {
+                    CastController.snapshot().currentIndex
+                } else {
+                    PlayerController.snapshot().currentIndex
+                }
                 if (from <= currentIndex || to <= currentIndex) {
                     call.reject("Only upcoming queue items may be moved")
                     return@launch
                 }
-                PlayerController.moveQueueItem(from, to)
-                call.resolve(PlayerController.snapshot().toJSObject())
+                val snapshot = if (CastController.isActive) {
+                    CastController.moveQueueItem(from, to)
+                } else {
+                    PlayerController.moveQueueItem(from, to)
+                    PlayerController.snapshot()
+                }
+                call.resolve(snapshot.toJSObject())
             } catch (t: Throwable) {
                 call.rejectWith("Could not move queue item: ${t.message}", t)
             }
@@ -420,12 +475,22 @@ class PlayerPlugin : Plugin() {
         }
         App.scope.launch {
             try {
-                if (index <= PlayerController.snapshot().currentIndex) {
+                val currentIndex = if (CastController.isActive) {
+                    CastController.snapshot().currentIndex
+                } else {
+                    PlayerController.snapshot().currentIndex
+                }
+                if (index <= currentIndex) {
                     call.reject("Only upcoming queue items may be removed")
                     return@launch
                 }
-                PlayerController.removeQueueItem(index)
-                call.resolve(PlayerController.snapshot().toJSObject())
+                val snapshot = if (CastController.isActive) {
+                    CastController.removeQueueItem(index)
+                } else {
+                    PlayerController.removeQueueItem(index)
+                    PlayerController.snapshot()
+                }
+                call.resolve(snapshot.toJSObject())
             } catch (t: Throwable) {
                 call.rejectWith("Could not remove queue item: ${t.message}", t)
             }
@@ -437,8 +502,13 @@ class PlayerPlugin : Plugin() {
         App.scope.launch {
             try {
                 PlaylistContinuation.setSourcePlaylistId(context, null)
-                PlayerController.clearQueue()
-                call.resolve(PlayerController.snapshot().toJSObject())
+                val snapshot = if (CastController.isActive) {
+                    CastController.clearQueue(context)
+                } else {
+                    PlayerController.clearQueue()
+                    PlayerController.snapshot()
+                }
+                call.resolve(snapshot.toJSObject())
             } catch (t: Throwable) {
                 call.rejectWith("Could not clear queue: ${t.message}", t)
             }
@@ -454,8 +524,13 @@ class PlayerPlugin : Plugin() {
     fun clearPlayedQueueItems(call: PluginCall) {
         App.scope.launch {
             try {
-                val removed = PlayerController.clearPlayedQueueItems()
-                call.resolve(PlayerController.snapshot().toJSObject().put("removed", removed))
+                if (CastController.isActive) {
+                    val removed = CastController.clearPlayedQueueItems()
+                    call.resolve(CastController.snapshot().toJSObject().put("removed", removed))
+                } else {
+                    val removed = PlayerController.clearPlayedQueueItems()
+                    call.resolve(PlayerController.snapshot().toJSObject().put("removed", removed))
+                }
             } catch (t: Throwable) {
                 call.rejectWith("Could not clear played queue items: ${t.message}", t)
             }
@@ -471,8 +546,13 @@ class PlayerPlugin : Plugin() {
         }
         App.scope.launch {
             try {
-                PlayerController.jumpToQueueIndex(index)
-                call.resolve(PlayerController.snapshot().toJSObject())
+                val snapshot = if (CastController.isActive) {
+                    CastController.jumpToQueueIndex(context, index)
+                } else {
+                    PlayerController.jumpToQueueIndex(index)
+                    PlayerController.snapshot()
+                }
+                call.resolve(snapshot.toJSObject())
             } catch (t: Throwable) {
                 call.rejectWith("Could not jump to queue item: ${t.message}", t)
             }
@@ -494,8 +574,13 @@ class PlayerPlugin : Plugin() {
         App.scope.launch {
             try {
                 val item = TrackSource.mediaItemsFor(context, listOf(uri)).first()
-                if (playNext) PlayerController.playNext(item) else PlayerController.addToQueue(item)
-                call.resolve(PlayerController.snapshot().toJSObject())
+                val snapshot = if (CastController.isActive) {
+                    if (playNext) CastController.playNext(item) else CastController.addToQueue(item)
+                } else {
+                    if (playNext) PlayerController.playNext(item) else PlayerController.addToQueue(item)
+                    PlayerController.snapshot()
+                }
+                call.resolve(snapshot.toJSObject())
             } catch (t: Throwable) {
                 call.rejectWith("Could not add queue item: ${t.message}", t)
             }
@@ -506,8 +591,13 @@ class PlayerPlugin : Plugin() {
     fun next(call: PluginCall) {
         App.scope.launch {
             try {
-                PlayerController.next()
-                call.resolve(PlayerController.snapshot().toJSObject())
+                val snapshot = if (CastController.isActive) {
+                    CastController.next(context)
+                } else {
+                    PlayerController.next()
+                    PlayerController.snapshot()
+                }
+                call.resolve(snapshot.toJSObject())
             } catch (t: Throwable) {
                 call.rejectWith("Could not skip to next: ${t.message}", t)
             }
@@ -518,8 +608,13 @@ class PlayerPlugin : Plugin() {
     fun previous(call: PluginCall) {
         App.scope.launch {
             try {
-                PlayerController.previous()
-                call.resolve(PlayerController.snapshot().toJSObject())
+                val snapshot = if (CastController.isActive) {
+                    CastController.previous(context)
+                } else {
+                    PlayerController.previous()
+                    PlayerController.snapshot()
+                }
+                call.resolve(snapshot.toJSObject())
             } catch (t: Throwable) {
                 call.rejectWith("Could not skip to previous: ${t.message}", t)
             }
@@ -536,8 +631,13 @@ class PlayerPlugin : Plugin() {
 
         App.scope.launch {
             try {
-                PlayerController.setShuffle(enabled)
-                call.resolve(PlayerController.snapshot().toJSObject())
+                val snapshot = if (CastController.isActive) {
+                    CastController.setShuffle(enabled)
+                } else {
+                    PlayerController.setShuffle(enabled)
+                    PlayerController.snapshot()
+                }
+                call.resolve(snapshot.toJSObject())
             } catch (t: Throwable) {
                 call.rejectWith("Could not set shuffle: ${t.message}", t)
             }
@@ -554,8 +654,14 @@ class PlayerPlugin : Plugin() {
 
         App.scope.launch {
             try {
-                PlayerController.setRepeatMode(repeatModeFromString(mode)!!)
-                call.resolve(PlayerController.snapshot().toJSObject())
+                val repeat = repeatModeFromString(mode)!!
+                val snapshot = if (CastController.isActive) {
+                    CastController.setRepeatMode(repeat)
+                } else {
+                    PlayerController.setRepeatMode(repeat)
+                    PlayerController.snapshot()
+                }
+                call.resolve(snapshot.toJSObject())
             } catch (t: Throwable) {
                 call.rejectWith("Could not set repeat mode: ${t.message}", t)
             }
@@ -1165,6 +1271,189 @@ class PlayerPlugin : Plugin() {
         }
     }
 
+    @PluginMethod
+    fun getCastState(call: PluginCall) {
+        App.scope.launch {
+            try {
+                call.resolve(CastController.getCastState(context).toJSObject())
+            } catch (t: Throwable) {
+                call.rejectWith("Could not get cast state: ${t.message}", t)
+            }
+        }
+    }
+
+    @PluginMethod
+    fun getCastSettings(call: PluginCall) {
+        val settings = CastSettingsStore.load(context)
+        call.resolve(
+            JSObject().apply {
+                put("haUrl", settings.haUrl)
+                put("hasToken", settings.haToken.isNotBlank())
+                put("haToken", settings.haToken)
+            },
+        )
+    }
+
+    @PluginMethod
+    fun saveAndTestCastSettings(call: PluginCall) {
+        val rawUrl = call.getString("haUrl") ?: ""
+        val rawToken = call.getString("haToken") ?: ""
+        App.scope.launch {
+            try {
+                CastSettingsStore.save(context, haUrl = rawUrl, haToken = rawToken)
+                val normalizedUrl = CastSettingsStore.normalizeHaUrl(rawUrl)
+                val trimmedToken = rawToken.trim()
+                val result = HaClient.testConnection(normalizedUrl, trimmedToken)
+                CastController.applyTestResult(context, result)
+                call.resolve(
+                    JSObject().apply {
+                        put("ok", result.ok)
+                        put("haReachable", result.haReachable)
+                        put("btConnected", result.btConnected)
+                        put("volume", result.volume)
+                        put("maxVolume", result.maxVolume)
+                        put("error", result.error ?: JSONObject.NULL)
+                    },
+                )
+            } catch (t: Throwable) {
+                call.rejectWith("Could not save and test cast settings: ${t.message}", t)
+            }
+        }
+    }
+
+    @PluginMethod
+    fun setOutputTarget(call: PluginCall) {
+        val target = call.getString("target")
+        if (target != CastSettingsStore.TARGET_PHONE && target != CastSettingsStore.TARGET_H30) {
+            call.reject("A target of phone|h30 is required")
+            return
+        }
+        App.scope.launch {
+            try {
+                val state = if (target == CastSettingsStore.TARGET_H30) {
+                    CastController.activate(context)
+                } else {
+                    CastController.deactivate(context, stopRemote = true)
+                }
+                call.resolve(state.toJSObject())
+            } catch (t: Throwable) {
+                call.rejectWith("Could not switch output target: ${t.message}", t)
+            }
+        }
+    }
+
+    @PluginMethod
+    fun setCastVolume(call: PluginCall) {
+        val level = (call.data.opt("level") as? Number)?.toFloat()
+        if (level == null || !level.isFinite()) {
+            call.reject("A level number is required")
+            return
+        }
+        App.scope.launch {
+            try {
+                val state = CastController.setVolume(context, level)
+                call.resolve(state.toJSObject())
+            } catch (t: Throwable) {
+                call.rejectWith("Could not set cast volume: ${t.message}", t)
+            }
+        }
+    }
+
+    @PluginMethod
+    fun listHaFolders(call: PluginCall) {
+        App.scope.launch {
+            try {
+                val folders = CastController.listFolders(context)
+                val array = JSArray()
+                folders.forEach { folder ->
+                    array.put(
+                        JSObject()
+                            .put("id", folder.id)
+                            .put("label", folder.label),
+                    )
+                }
+                call.resolve(JSObject().put("folders", array))
+            } catch (t: Throwable) {
+                call.rejectWith("Could not list HA folders: ${t.message}", t)
+            }
+        }
+    }
+
+    @PluginMethod
+    fun sendTrackToHa(call: PluginCall) {
+        val uri = call.getString("uri")
+        if (uri.isNullOrBlank()) {
+            call.reject("A uri is required")
+            return
+        }
+        val folder = call.getString("folder")
+        if (folder.isNullOrBlank()) {
+            call.reject("A folder is required")
+            return
+        }
+        val filename = call.getString("filename")
+        App.scope.launch {
+            try {
+                val result = CastController.sendTrack(context, uri, folder, filename)
+                notifyListeners(
+                    "haUploadProgress",
+                    JSObject()
+                        .put("done", 1)
+                        .put("total", 1)
+                        .put("currentTitle", result.filename)
+                        .put("failed", 0),
+                )
+                call.resolve(
+                    JSObject()
+                        .put("saved", result.saved)
+                        .put("skipped", result.skipped)
+                        .put("folder", result.folder)
+                        .put("filename", result.filename),
+                )
+            } catch (t: Throwable) {
+                call.rejectWith("Could not send track to HA: ${t.message}", t)
+            }
+        }
+    }
+
+    @PluginMethod
+    fun sendPlaylistToHa(call: PluginCall) {
+        val urisArray = call.getArray("uris")
+        if (urisArray == null) {
+            call.reject("A uris array is required")
+            return
+        }
+        val folder = call.getString("folder")
+        if (folder.isNullOrBlank()) {
+            call.reject("A folder is required")
+            return
+        }
+        val uris = urisArray.toStringList()
+        App.scope.launch {
+            try {
+                val result = CastController.sendPlaylist(context, uris, folder) { progress ->
+                    notifyListeners(
+                        "haUploadProgress",
+                        JSObject()
+                            .put("done", progress.done)
+                            .put("total", progress.total)
+                            .put("currentTitle", progress.currentTitle)
+                            .put("failed", progress.failed),
+                    )
+                }
+                call.resolve(
+                    JSObject()
+                        .put("total", result.total)
+                        .put("saved", result.saved)
+                        .put("skipped", result.skipped)
+                        .put("failed", result.failed),
+                )
+            } catch (t: Throwable) {
+                call.rejectWith("Could not send playlist to HA: ${t.message}", t)
+            }
+        }
+    }
+
     companion object {
         fun setShareTargetEnabled(context: Context, enabled: Boolean) {
             // The class name here is the gradle `namespace`, not the applicationId. They
@@ -1346,5 +1635,16 @@ class PlayerPlugin : Plugin() {
         put("displayName", displayName)
         put("dateAdded", dateAdded)
         put("mimeType", mimeType ?: JSONObject.NULL)
+    }
+
+    private fun CastController.CastState.toJSObject(): JSObject = JSObject().apply {
+        put("outputTarget", outputTarget)
+        put("haUrl", haUrl)
+        put("hasToken", hasToken)
+        put("connected", connected)
+        put("btConnected", btConnected)
+        put("volume", volume)
+        put("maxVolume", maxVolume)
+        put("error", error ?: JSONObject.NULL)
     }
 }

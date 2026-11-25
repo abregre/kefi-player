@@ -5,6 +5,7 @@ import { useI18n } from '../i18n'
 import { useLibrary } from '../composables/useLibrary'
 import { usePlaylists } from '../composables/usePlaylists'
 import { usePlayer } from '../composables/usePlayer'
+import { useCast } from '../composables/useCast'
 import { useLazyArtwork } from '../composables/useLazyArtwork'
 import { useDragReorder } from '../composables/useDragReorder'
 import { useTrackMenu } from '../composables/useTrackMenu'
@@ -34,6 +35,7 @@ const {
   errorMessage,
 } = usePlaylists()
 const player = usePlayer()
+const cast = useCast()
 const { openTrackMenu } = useTrackMenu()
 
 /** `'favorites' | 'recentlyAdded' | 'user'` — which of the three list kinds this route is. */
@@ -309,6 +311,61 @@ async function deleteThis() {
   await deletePlaylist(numericId.value)
   router.replace('/library')
 }
+
+const haUploadOpen = ref(false)
+const haFolderName = ref('')
+const haFolderInput = ref(null)
+const haUploadSummary = ref(null)
+const haUploadError = ref(null)
+
+const canSendToHa = computed(
+  () => displayTracks.value.length > 0 && cast.hasToken.value && cast.haUrl.value,
+)
+
+function defaultHaFolder() {
+  if (kind.value === 'favorites') return 'favorites'
+  if (kind.value === 'recentlyAdded') return 'recently'
+  return summary.value?.name ?? ''
+}
+
+function toggleHaUpload() {
+  if (haUploadOpen.value) {
+    haUploadOpen.value = false
+    return
+  }
+  haFolderName.value = defaultHaFolder()
+  haUploadSummary.value = null
+  haUploadError.value = null
+  haUploadOpen.value = true
+  nextTick(() => haFolderInput.value?.focus())
+}
+
+function cancelHaUpload() {
+  haUploadOpen.value = false
+}
+
+async function confirmHaUpload() {
+  const folder = haFolderName.value.trim()
+  if (!folder || displayTracks.value.length === 0 || cast.uploading.value) return
+  haUploadOpen.value = false
+  haUploadSummary.value = null
+  haUploadError.value = null
+  const result = await cast.sendPlaylist(displayTracks.value, folder)
+  if (result) {
+    haUploadSummary.value = result
+  } else {
+    haUploadError.value = cast.castError.value || t('error.generic')
+  }
+}
+
+watch(
+  () => route.params.id,
+  () => {
+    haUploadOpen.value = false
+    haUploadSummary.value = null
+    haUploadError.value = null
+  },
+)
 </script>
 
 <template>
@@ -345,22 +402,108 @@ async function deleteThis() {
           </svg>
         </button>
       </div>
-      <div v-else-if="kind === 'user'" class="bar-actions">
-        <button type="button" class="icon-button" :aria-label="t('playlists.rename')" @click="startRename">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-            <path d="M14.7 4.3 18 7.6 8 17.6l-4 1 1-4 9.7-10.3Z" />
+      <div v-else-if="kind === 'user' || canSendToHa" class="bar-actions">
+        <button
+          v-if="canSendToHa"
+          type="button"
+          class="icon-button"
+          :class="{ on: haUploadOpen }"
+          :disabled="cast.uploading.value"
+          :aria-label="t('playlists.sendToHa')"
+          @click="toggleHaUpload"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="M12 16V4m0 0-4.5 4.5M12 4l4.5 4.5" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" stroke-linecap="round" />
           </svg>
         </button>
-        <button type="button" class="icon-button" :aria-label="t('playlists.delete')" @click="deleteThis">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-            <path d="M5 6.5h14M9.5 6.5V4.8a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1.7M7 6.5l1 13.2a1 1 0 0 0 1 .9h6a1 1 0 0 0 1-.9l1-13.2" />
-          </svg>
-        </button>
+        <template v-if="kind === 'user'">
+          <button type="button" class="icon-button" :aria-label="t('playlists.rename')" @click="startRename">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M14.7 4.3 18 7.6 8 17.6l-4 1 1-4 9.7-10.3Z" />
+            </svg>
+          </button>
+          <button type="button" class="icon-button" :aria-label="t('playlists.delete')" @click="deleteThis">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M5 6.5h14M9.5 6.5V4.8a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1.7M7 6.5l1 13.2a1 1 0 0 0 1 .9h6a1 1 0 0 0 1-.9l1-13.2" />
+            </svg>
+          </button>
+        </template>
       </div>
       <span v-else class="bar-spacer" />
     </header>
 
     <p v-if="displayTracks.length > 0" class="count">{{ countLabel }}</p>
+
+    <form v-if="haUploadOpen && canSendToHa" class="ha-upload-bar" @submit.prevent="confirmHaUpload">
+      <label class="ha-upload-label" for="ha-playlist-folder">{{ t('playlists.sendToHaFolderLabel') }}</label>
+      <div class="ha-upload-row">
+        <input
+          id="ha-playlist-folder"
+          ref="haFolderInput"
+          v-model="haFolderName"
+          type="text"
+          class="ha-folder-input"
+          :placeholder="t('playlists.sendToHaFolderPlaceholder')"
+          :aria-label="t('playlists.sendToHaFolderLabel')"
+          :disabled="cast.uploading.value"
+          @keyup.esc="cancelHaUpload"
+        />
+        <button
+          type="button"
+          class="missing-action"
+          :disabled="cast.uploading.value"
+          @click="cancelHaUpload"
+        >
+          {{ t('playlists.sendToHaCancel') }}
+        </button>
+        <button
+          type="submit"
+          class="ha-send-btn"
+          :disabled="cast.uploading.value || !haFolderName.trim()"
+        >
+          {{ t('playlists.sendToHaSend') }}
+        </button>
+      </div>
+    </form>
+
+    <div v-if="cast.uploading.value" class="missing-banner" role="status">
+      <span class="ha-spinner" aria-hidden="true" />
+      <span class="missing-text">
+        {{
+          cast.uploadProgress.value?.currentTitle
+            ? t('playlists.sendToHaProgress', {
+                done: cast.uploadProgress.value.done ?? 0,
+                total: cast.uploadProgress.value.total ?? displayTracks.length,
+                title: cast.uploadProgress.value.currentTitle,
+              })
+            : t('playlists.sendToHaProgressNoTitle', {
+                done: cast.uploadProgress.value?.done ?? 0,
+                total: cast.uploadProgress.value?.total ?? displayTracks.length,
+              })
+        }}
+      </span>
+    </div>
+    <div v-else-if="haUploadSummary" class="missing-banner upload-done" role="status">
+      <span class="missing-text">
+        {{
+          t('playlists.sendToHaSummary', {
+            saved: haUploadSummary.saved,
+            skipped: haUploadSummary.skipped,
+            failed: haUploadSummary.failed,
+          })
+        }}
+      </span>
+      <button type="button" class="missing-action" @click="haUploadSummary = null">
+        {{ t('trackMenu.close') }}
+      </button>
+    </div>
+    <div v-else-if="haUploadError" class="missing-banner upload-error" role="status">
+      <span class="missing-text">{{ haUploadError }}</span>
+      <button type="button" class="missing-action" @click="haUploadError = null">
+        {{ t('trackMenu.close') }}
+      </button>
+    </div>
 
     <div v-if="missingCount > 0" class="missing-banner">
       <span class="missing-text">
@@ -457,6 +600,14 @@ async function deleteThis() {
 .icon-button svg {
   width: 1.4rem;
   height: 1.4rem;
+}
+
+.icon-button.on {
+  color: var(--accent);
+}
+
+.icon-button:disabled {
+  opacity: 0.5;
 }
 
 .rename-input {
@@ -570,5 +721,102 @@ async function deleteThis() {
   font-family: var(--font-display);
   font-size: 1.05rem;
   line-height: 1.3;
+}
+
+.ha-upload-bar {
+  margin: 0.6rem 0 0;
+  padding: 0.65rem 0.75rem;
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.ha-upload-label {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.ha-upload-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.ha-folder-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.38rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 0.45rem;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.85rem;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.ha-folder-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.ha-send-btn {
+  background: var(--accent);
+  border: 0;
+  border-radius: 0.4rem;
+  color: var(--on-accent);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 0.36rem 0.7rem;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ha-send-btn:disabled {
+  opacity: 0.5;
+}
+
+.missing-banner.upload-done {
+  background: var(--accent-soft);
+}
+
+.missing-banner.upload-done .missing-text {
+  color: var(--accent);
+}
+
+.missing-banner.upload-error {
+  background: var(--danger-soft);
+}
+
+.missing-banner.upload-error .missing-text {
+  color: var(--danger);
+}
+
+.ha-spinner {
+  flex-shrink: 0;
+  width: 1rem;
+  height: 1rem;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: ha-spin 0.9s linear infinite;
+}
+
+@keyframes ha-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ha-spinner {
+    animation: none;
+  }
 }
 </style>

@@ -5,6 +5,7 @@ import { usePlaylists } from '../composables/usePlaylists'
 import { useLibrary } from '../composables/useLibrary'
 import { useTrackMenu } from '../composables/useTrackMenu'
 import { usePlayer } from '../composables/usePlayer'
+import { useCast } from '../composables/useCast'
 import { Player } from '../plugins/player'
 import { formatBytes, formatMs } from '../utils/format'
 
@@ -52,6 +53,7 @@ const { t } = useI18n()
 const { playlists, isFavorite, toggleFavorite, createPlaylist, addToPlaylist, removeTrackPath, pathOf } = usePlaylists()
 const { activeTrack, queueIndex, closeTrackMenu } = useTrackMenu()
 const player = usePlayer()
+const cast = useCast()
 
 /** 'menu' = the six top-level actions; 'playlist' = the add-to-playlist step; 'details' = the
  *  file-details step; 'confirmDelete' = the styled "are you sure?" step in front of
@@ -62,6 +64,11 @@ const creatingPlaylist = ref(false)
 const newPlaylistName = ref('')
 /** @type {import('vue').Ref<HTMLInputElement | null>} */
 const newPlaylistInput = ref(null)
+const creatingHaFolder = ref(false)
+const newHaFolderName = ref('')
+const newHaFolderInput = ref(null)
+const haFoldersLoading = ref(false)
+const sendingToHaFolder = ref('')
 /** Disables the ringtone/notification/add-to-playlist controls during a native round
  *  trip, so a slow call can't be tapped twice. */
 const busy = ref(false)
@@ -92,6 +99,10 @@ watch(activeTrack, () => {
   step.value = 'menu'
   creatingPlaylist.value = false
   newPlaylistName.value = ''
+  creatingHaFolder.value = false
+  newHaFolderName.value = ''
+  haFoldersLoading.value = false
+  sendingToHaFolder.value = ''
   notice.value = null
   // A stale details fetch for the PREVIOUS track resolving after the user has already jumped
   // to a new one (same skip-the-null-in-between case the comment above already covers) must
@@ -104,6 +115,12 @@ watch(creatingPlaylist, async (showing) => {
   if (!showing) return
   await nextTick()
   newPlaylistInput.value?.focus()
+})
+
+watch(creatingHaFolder, async (showing) => {
+  if (!showing) return
+  await nextTick()
+  newHaFolderInput.value?.focus()
 })
 
 function close() {
@@ -201,6 +218,10 @@ function backToMenu() {
   step.value = 'menu'
   creatingPlaylist.value = false
   newPlaylistName.value = ''
+  creatingHaFolder.value = false
+  newHaFolderName.value = ''
+  haFoldersLoading.value = false
+  sendingToHaFolder.value = ''
   notice.value = null
   fileDetails.value = null
   fileDetailsLoading.value = false
@@ -209,6 +230,62 @@ function backToMenu() {
 function cancelNewPlaylist() {
   creatingPlaylist.value = false
   newPlaylistName.value = ''
+}
+
+function cancelNewHaFolder() {
+  creatingHaFolder.value = false
+  newHaFolderName.value = ''
+}
+
+async function openSendToHaStep() {
+  if (!activeTrack.value) return
+  step.value = 'sendToHa'
+  notice.value = null
+  creatingHaFolder.value = false
+  newHaFolderName.value = ''
+  haFoldersLoading.value = true
+  const uri = activeTrack.value.uri
+  try {
+    await cast.loadFolders()
+  } finally {
+    if (activeTrack.value?.uri === uri) haFoldersLoading.value = false
+  }
+}
+
+async function sendTrackToFolder(folder, label) {
+  const targetFolder = (folder ?? '').trim()
+  if (!targetFolder || !activeTrack.value || busy.value || cast.uploading.value) return
+  sendingToHaFolder.value = (label ?? targetFolder).trim() || targetFolder
+  busy.value = true
+  notice.value = null
+  try {
+    const result = await cast.sendTrack(activeTrack.value, targetFolder)
+    if (!result) {
+      notice.value = { kind: 'error', text: cast.castError.value || t('trackMenu.actionFailed') }
+      return
+    }
+    if (result.saved) {
+      notice.value = { kind: 'success', text: t('trackMenu.sendToHaSaved') }
+      creatingHaFolder.value = false
+      newHaFolderName.value = ''
+      await cast.loadFolders()
+    } else if (result.skipped) {
+      notice.value = { kind: 'info', text: t('trackMenu.sendToHaSkipped') }
+    } else {
+      notice.value = { kind: 'error', text: cast.castError.value || t('trackMenu.actionFailed') }
+    }
+  } finally {
+    sendingToHaFolder.value = ''
+    busy.value = false
+  }
+}
+
+async function onSendToHaFolder(folder) {
+  await sendTrackToFolder(folder.id, folder.label)
+}
+
+async function onCreateAndSendToHa() {
+  await sendTrackToFolder(newHaFolderName.value, newHaFolderName.value)
 }
 
 /** @param {{ id: number }} playlist */
@@ -352,7 +429,7 @@ function formatDateAdded(dateAdded) {
       >
         <div class="sheet-header">
           <button
-            v-if="step === 'playlist' || step === 'details' || step === 'confirmDelete'"
+            v-if="step === 'playlist' || step === 'details' || step === 'confirmDelete' || step === 'sendToHa'"
             type="button"
             class="icon-button"
             :aria-label="t('trackMenu.back')"
@@ -370,7 +447,9 @@ function formatDateAdded(dateAdded) {
                   ? t('trackMenu.fileDetails')
                   : step === 'confirmDelete'
                     ? t('trackMenu.deleteFromDevice')
-                    : t('trackMenu.addToPlaylist')
+                    : step === 'sendToHa'
+                      ? t('trackMenu.sendToHa')
+                      : t('trackMenu.addToPlaylist')
             }}
           </p>
           <button
@@ -488,6 +567,22 @@ function formatDateAdded(dateAdded) {
               </svg>
             </span>
             <span class="option-label">{{ t('trackMenu.viewInFolder') }}</span>
+          </button>
+
+          <button
+            v-if="cast.hasToken.value && cast.haUrl.value"
+            type="button"
+            class="option"
+            :disabled="busy"
+            @click="openSendToHaStep"
+          >
+            <span class="option-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+                <path d="M12 16V4m0 0-4.5 4.5M12 4l4.5 4.5" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" stroke-linecap="round" />
+              </svg>
+            </span>
+            <span class="option-label">{{ t('trackMenu.sendToHa') }}</span>
           </button>
 
           <button type="button" class="option" @click="openDetailsStep">
@@ -619,6 +714,76 @@ function formatDateAdded(dateAdded) {
               </dd>
             </div>
           </dl>
+        </template>
+
+        <template v-else-if="step === 'sendToHa'">
+          <div v-if="sendingToHaFolder || cast.uploading.value" class="ha-sending-banner" role="status">
+            <span class="ha-spinner" aria-hidden="true" />
+            <span>{{ sendingToHaFolder ? t('trackMenu.sendToHaSending', { folder: sendingToHaFolder }) : t('playlists.sendToHaProgressNoTitle', { done: cast.uploadProgress.value?.done ?? 0, total: cast.uploadProgress.value?.total ?? 1 }) }}</span>
+          </div>
+
+          <p v-if="haFoldersLoading" class="ha-folder-state">{{ t('trackMenu.sendToHaLoading') }}</p>
+          <p v-else-if="cast.haFolders.value.length === 0" class="ha-folder-state">{{ t('trackMenu.sendToHaNoFolders') }}</p>
+
+          <button
+            v-for="folder in cast.haFolders.value"
+            :key="folder.id"
+            type="button"
+            class="option"
+            :disabled="busy || cast.uploading.value"
+            @click="onSendToHaFolder(folder)"
+          >
+            <span class="option-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+                <path d="M3.5 7.5a2 2 0 0 1 2-2h3.2l2 2.2h7.8a2 2 0 0 1 2 2v8.3a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-10.5Z" />
+              </svg>
+            </span>
+            <span class="option-label">{{ folder.label }}</span>
+          </button>
+
+          <button
+            v-if="!creatingHaFolder"
+            type="button"
+            class="option"
+            :disabled="busy || cast.uploading.value"
+            @click="creatingHaFolder = true"
+          >
+            <span class="option-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+            </span>
+            <span class="option-label">{{ t('trackMenu.newHaFolder') }}</span>
+          </button>
+
+          <form v-else class="new-playlist-form" @submit.prevent="onCreateAndSendToHa">
+            <input
+              ref="newHaFolderInput"
+              v-model="newHaFolderName"
+              type="text"
+              class="new-playlist-input"
+              :placeholder="t('trackMenu.newHaFolderPlaceholder')"
+              :aria-label="t('trackMenu.newHaFolderPlaceholder')"
+              :disabled="busy || cast.uploading.value"
+            />
+            <div class="new-playlist-actions">
+              <button
+                type="button"
+                class="text-button"
+                :disabled="busy || cast.uploading.value"
+                @click="cancelNewHaFolder"
+              >
+                {{ t('trackMenu.cancel') }}
+              </button>
+              <button
+                type="submit"
+                class="text-button primary"
+                :disabled="busy || cast.uploading.value || !newHaFolderName.trim()"
+              >
+                {{ t('trackMenu.sendToHaCreateAndSend') }}
+              </button>
+            </div>
+          </form>
         </template>
 
         <template v-else>
@@ -946,6 +1111,50 @@ function formatDateAdded(dateAdded) {
   color: var(--text);
   font: inherit;
   font-size: 0.9rem;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.ha-sending-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0.25rem 1rem 0.5rem;
+  padding: 0.6rem 0.75rem;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 0.55rem;
+  color: var(--text);
+  font-size: 0.85rem;
+  line-height: 1.35;
+}
+
+.ha-spinner {
+  flex-shrink: 0;
+  width: 1rem;
+  height: 1rem;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: ha-spin 0.9s linear infinite;
+}
+
+@keyframes ha-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ha-spinner {
+    animation: none;
+  }
+}
+
+.ha-folder-state {
+  margin: 0.25rem 1rem 0.5rem;
+  font-size: 0.85rem;
+  color: var(--text-muted);
 }
 
 .new-playlist-input:focus {

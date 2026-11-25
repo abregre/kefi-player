@@ -325,4 +325,32 @@ object PlayerController {
     suspend fun setShuffle(enabled: Boolean): Unit = withController { it.setShuffleModeEnabled(enabled) }
 
     suspend fun setRepeatMode(repeatMode: Int): Unit = withController { it.setRepeatMode(repeatMode) }
+
+    suspend fun pauseLocal(): Unit = withController {
+        it.pause()
+        lastKnownIsPlaying = false
+    }
+
+    suspend fun syncFromCast(
+        items: List<MediaItem>,
+        index: Int,
+        positionMs: Long,
+        shuffle: Boolean,
+        repeatMode: Int,
+    ): Unit = withController { ctrl ->
+        ctrl.pause()
+        ctrl.shuffleModeEnabled = shuffle
+        ctrl.repeatMode = repeatMode
+        if (items.isEmpty()) {
+            ctrl.stop()
+            ctrl.clearMediaItems()
+        } else {
+            val safeIndex = index.coerceIn(0, items.lastIndex)
+            val safePosition = positionMs.coerceAtLeast(0L)
+            ctrl.setMediaItems(items, safeIndex, safePosition)
+            ctrl.prepare()
+            ctrl.pause()
+        }
+        lastKnownIsPlaying = false
+    }
 }

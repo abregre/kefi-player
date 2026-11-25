@@ -4,11 +4,13 @@ import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from '../i18n'
 import { useLibrary } from '../composables/useLibrary'
 import { usePlayer } from '../composables/usePlayer'
+import { useCast } from '../composables/useCast'
 
 const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
 const player = usePlayer()
+const cast = useCast()
 const { trackByUri, artwork, loadArtwork } = useLibrary()
 
 /** The library's own record for whatever is playing, when it knows it. */
@@ -85,6 +87,38 @@ function toggle() {
   <!-- Hidden entirely (not merely blank) until something is loaded, so the library
        gets the full height until there is a player to show. -->
   <div v-if="player.mediaId.value" class="mini" :class="{ hidden }" :aria-hidden="hidden">
+    <div v-if="cast.outputTarget.value === 'h30'" class="cast-strip" :class="{ error: Boolean(cast.castError.value) }">
+      <span class="cast-strip-left">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <rect x="5" y="3" width="14" height="18" rx="2.5" />
+          <circle cx="12" cy="14" r="3.5" />
+          <circle cx="12" cy="7.2" r="1" fill="currentColor" />
+        </svg>
+        <span>{{ t('cast.h30') }}</span>
+        <span v-if="cast.castError.value" class="cast-strip-error">{{ cast.castError.value }}</span>
+      </span>
+      <span class="cast-strip-right">
+        <button
+          type="button"
+          class="vol-step"
+          :disabled="cast.maxVolume.value <= 0"
+          :aria-label="t('cast.volumeDown')"
+          @click="cast.stepVolume(-1)"
+        >
+          −
+        </button>
+        <span class="cast-vol-readout">{{ cast.maxVolume.value > 0 ? cast.volume.value : '—' }}</span>
+        <button
+          type="button"
+          class="vol-step"
+          :disabled="cast.maxVolume.value <= 0"
+          :aria-label="t('cast.volumeUp')"
+          @click="cast.stepVolume(1)"
+        >
+          +
+        </button>
+      </span>
+    </div>
     <div class="progress-wrap">
       <div class="progress" :style="{ '--progress-fill': `${progress}%` }" />
       <input
@@ -168,6 +202,75 @@ function toggle() {
 
 .mini.hidden {
   display: none;
+}
+
+.cast-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.28rem 0.65rem;
+  background: var(--accent-soft);
+  border-bottom: 1px solid var(--border);
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.cast-strip.error {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.cast-strip-left {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.cast-strip-left svg {
+  flex-shrink: 0;
+  width: 0.85rem;
+  height: 0.85rem;
+}
+
+.cast-strip-error {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.cast-strip-right {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.cast-vol-readout {
+  min-width: 1.3rem;
+  text-align: center;
+}
+
+.vol-step {
+  width: 1.3rem;
+  height: 1.3rem;
+  display: grid;
+  place-items: center;
+  border-radius: 0.35rem;
+  border: 1px solid var(--border);
+  background: var(--surface-1);
+  color: var(--text);
+  font-size: 0.8rem;
+  line-height: 1;
+  padding: 0;
+}
+
+.vol-step:disabled {
+  opacity: 0.5;
 }
 
 /* The wrapper's height is exactly the visible line's height (2px): the touchable area

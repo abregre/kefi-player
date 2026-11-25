@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { useI18n } from '../i18n'
 import { useLibrary } from '../composables/useLibrary'
 import { usePlayer } from '../composables/usePlayer'
+import { useCast } from '../composables/useCast'
 import { useTrackMenu } from '../composables/useTrackMenu'
 import { useVerticalDismiss } from '../composables/useVerticalDismiss'
 import { useHorizontalSwipe } from '../composables/useHorizontalSwipe'
@@ -19,6 +20,7 @@ import { tab as libraryTab } from '../views/LibraryView.vue'
 const router = useRouter()
 const { t } = useI18n()
 const player = usePlayer()
+const cast = useCast()
 const { trackByUri, artwork, loadArtwork } = useLibrary()
 const { openTrackMenu } = useTrackMenu()
 
@@ -88,6 +90,40 @@ function cycleRepeat() {
   player.setRepeatMode(REPEAT_CYCLE[player.repeatMode.value] ?? 'all')
 }
 
+function onCastToggle() {
+  if (!cast.hasToken.value || !cast.haUrl.value) {
+    router.push('/settings')
+    return
+  }
+  cast.toggleOutputTarget()
+}
+
+const volDragging = ref(false)
+const volDragValue = ref(0)
+
+const volumeMax = computed(() => (cast.maxVolume.value > 0 ? cast.maxVolume.value : 100))
+const volumeSliderValue = computed(() => (volDragging.value ? volDragValue.value : cast.volume.value))
+const volumeFill = computed(() =>
+  volumeMax.value > 0 ? Math.min(100, (volumeSliderValue.value / volumeMax.value) * 100) : 0,
+)
+
+function volumeToLevel(raw) {
+  if (cast.maxVolume.value <= 0) return 0
+  return Math.max(0, Math.min(1, raw / cast.maxVolume.value))
+}
+
+function onVolumeInput(event) {
+  volDragging.value = true
+  volDragValue.value = Number(event.target.value)
+  cast.setVolume(volumeToLevel(volDragValue.value))
+}
+
+function onVolumeChange(event) {
+  const val = Number(event.target.value)
+  volDragging.value = false
+  cast.setVolume(volumeToLevel(val))
+}
+
 /*
  * Same cross-view navigation PlaylistView.vue already does — copied its shape rather
  * than inventing a second one. `track` is the emit payload TrackMenu.vue hands us, not
@@ -143,7 +179,7 @@ const { offset, dragging: sheetDragging } = useVerticalDismiss(page, {
   // add-to-playlist list, or just a stray swipe on it — would bubble up to this
   // listener and drag the Now Playing screen out from underneath the sheet that is
   // supposed to be sitting on top of it.
-  ignore: '.seek-input, .icon-button, .play, .backdrop',
+  ignore: '.seek-input, .vol-range, .icon-button, .play, .backdrop',
 })
 </script>
 
@@ -171,6 +207,19 @@ const { offset, dragging: sheetDragging } = useVerticalDismiss(page, {
            this app's own idiom for "not applicable right now" (TrackMenu.vue's own
            `.option:disabled` during a busy round trip). -->
       <div class="bar-actions">
+        <button
+          type="button"
+          class="icon-button"
+          :class="{ on: cast.outputTarget.value === 'h30' }"
+          :aria-label="t('cast.toggleAria')"
+          :aria-pressed="cast.outputTarget.value === 'h30'"
+          @click="onCastToggle"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="M2 16.1A5 5 0 0 1 5.9 20M2 12.05A9 9 0 0 1 9.95 20M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6" />
+            <line x1="2" y1="20" x2="2.01" y2="20" stroke-width="2.5" stroke-linecap="round" />
+          </svg>
+        </button>
         <button type="button" class="icon-button" :aria-label="t('queue.title')" @click="router.push('/queue')">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
             <path d="M5 6h14M5 12h14M5 18h14" />
@@ -304,6 +353,45 @@ const { offset, dragging: sheetDragging } = useVerticalDismiss(page, {
     <div v-else class="empty">
       <p class="empty-title">{{ t('nowPlaying.empty.title') }}</p>
       <p class="hint">{{ t('nowPlaying.empty.body') }}</p>
+    </div>
+
+    <div v-if="cast.outputTarget.value === 'h30'" class="h30-volume-card">
+      <div class="h30-volume-top">
+        <span class="h30-speaker-tag">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+            <rect x="5" y="3" width="14" height="18" rx="2.5" />
+            <circle cx="12" cy="14" r="3.5" />
+            <circle cx="12" cy="7.2" r="1" fill="currentColor" />
+          </svg>
+          {{ t('cast.h30') }}
+        </span>
+        <span class="h30-bt-pill" :class="cast.btConnected.value ? 'ok' : 'off'">
+          {{ cast.btConnected.value ? t('cast.btOk') : t('cast.btOff') }}
+        </span>
+      </div>
+      <div class="vol-slider-row">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <path d="M11 5 6 9H3v6h3l5 4V5Z" />
+          <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+        </svg>
+        <input
+          type="range"
+          class="vol-range"
+          min="0"
+          :max="volumeMax"
+          step="1"
+          :value="volumeSliderValue"
+          :disabled="cast.maxVolume.value <= 0"
+          :style="{ '--vol-fill': `${volumeFill}%` }"
+          :aria-label="t('cast.h30Volume')"
+          @input="onVolumeInput"
+          @change="onVolumeChange"
+        />
+        <span class="h30-vol-val">
+          {{ cast.maxVolume.value > 0 ? `${volumeSliderValue}/${cast.maxVolume.value}` : '—' }}
+        </span>
+      </div>
+      <p v-if="cast.castError.value" class="h30-error" role="status">{{ cast.castError.value }}</p>
     </div>
 
     <!-- Per T8's MOUNTING RECIPE: renders nothing (`v-if="activeTrack"` at its own root)
@@ -565,5 +653,117 @@ const { offset, dragging: sheetDragging } = useVerticalDismiss(page, {
   color: var(--text-muted);
   font-size: 0.85rem;
   line-height: 1.45;
+}
+
+.h30-volume-card {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: 0.85rem;
+  padding: 0.65rem 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.h30-volume-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.h30-speaker-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.h30-speaker-tag svg {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+
+.h30-bt-pill {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.16rem 0.5rem;
+  border-radius: 999px;
+}
+
+.h30-bt-pill.ok {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.h30-bt-pill.off {
+  background: var(--surface-2);
+  color: var(--text-muted);
+}
+
+.vol-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.vol-slider-row svg {
+  width: 1.05rem;
+  height: 1.05rem;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.vol-range {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  height: 1.2rem;
+  background: transparent;
+}
+
+.vol-range::-webkit-slider-runnable-track {
+  height: 0.28rem;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    var(--accent) 0 var(--vol-fill, 0%),
+    var(--surface-2) var(--vol-fill, 0%) 100%
+  );
+}
+
+.vol-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 0.85rem;
+  height: 0.85rem;
+  margin-top: -0.28rem;
+  border-radius: 50%;
+  background: var(--text);
+}
+
+.vol-range:disabled {
+  opacity: 0.5;
+}
+
+.h30-vol-val {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.h30-error {
+  margin: 0;
+  padding: 0.4rem 0.55rem;
+  border-radius: 0.45rem;
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 0.76rem;
+  line-height: 1.35;
 }
 </style>

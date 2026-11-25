@@ -121,6 +121,28 @@ export class PlayerWeb extends WebPlugin {
     },
   ]
 
+  /** @type {import('./player').CastSettings} */
+  castSettings = {
+    haUrl: 'http://homeassistant.local:8123',
+    hasToken: true,
+    haToken: 'mock-ha-token',
+  }
+
+  /** @type {import('./player').CastState} */
+  castState = {
+    outputTarget: 'phone',
+    haUrl: 'http://homeassistant.local:8123',
+    hasToken: true,
+    connected: false,
+    btConnected: true,
+    volume: 18,
+    maxVolume: 30,
+    error: null,
+  }
+
+  /** @type {Set<string>} */
+  haUploadedFiles = new Set()
+
   async getPlayerState() {
     return { ...this.state }
   }
@@ -473,6 +495,171 @@ export class PlayerWeb extends WebPlugin {
     // A browser has no ringtones or notification tones to set; always resolve the same
     // "permission absent" shape the native side uses, rather than throwing.
     return { granted: false }
+  }
+
+  async getCastState() {
+    return { ...this.castState }
+  }
+
+  async getCastSettings() {
+    return { ...this.castSettings }
+  }
+
+  async saveAndTestCastSettings({ haUrl, haToken }) {
+    const nextUrl = (haUrl ?? '').trim()
+    const nextToken = (haToken ?? '').trim()
+    this.castSettings = {
+      haUrl: nextUrl,
+      hasToken: Boolean(nextToken),
+      haToken: nextToken,
+    }
+
+    if (!nextUrl || !nextToken || !nextUrl.startsWith('http')) {
+      const error = !nextUrl
+        ? 'Missing Home Assistant URL'
+        : !nextToken
+          ? 'Missing access token'
+          : 'Invalid Home Assistant URL'
+      this.castState = {
+        ...this.castState,
+        haUrl: nextUrl,
+        hasToken: Boolean(nextToken),
+        connected: false,
+        btConnected: false,
+        error,
+      }
+      this.emitCastState()
+      return {
+        ok: false,
+        haReachable: false,
+        btConnected: false,
+        volume: this.castState.volume,
+        maxVolume: this.castState.maxVolume,
+        error,
+      }
+    }
+
+    this.castState = {
+      ...this.castState,
+      haUrl: nextUrl,
+      hasToken: true,
+      connected: this.castState.outputTarget === 'h30',
+      btConnected: true,
+      error: null,
+    }
+    this.emitCastState()
+    return {
+      ok: true,
+      haReachable: true,
+      btConnected: true,
+      volume: this.castState.volume,
+      maxVolume: this.castState.maxVolume,
+      error: null,
+    }
+  }
+
+  async setOutputTarget({ target }) {
+    if (target === 'h30' && (!this.castSettings.haUrl || !this.castSettings.haToken)) {
+      this.castState = {
+        ...this.castState,
+        outputTarget: 'phone',
+        connected: false,
+        error: 'Home Assistant not configured',
+      }
+    } else {
+      this.castState = {
+        ...this.castState,
+        outputTarget: target,
+        connected: target === 'h30',
+        btConnected: Boolean(this.castSettings.haUrl && this.castSettings.haToken),
+        error: null,
+      }
+    }
+    this.emitCastState()
+    return { ...this.castState }
+  }
+
+  async setCastVolume({ level }) {
+    const numeric = Number(level)
+    const clamped = Number.isFinite(numeric) ? Math.max(0, Math.min(1, numeric)) : 0
+    const volume = Math.round(clamped * this.castState.maxVolume)
+    this.castState = { ...this.castState, volume }
+    this.emitCastState()
+    return { ...this.castState }
+  }
+
+  async listHaFolders() {
+    return {
+      folders: ['erwtika', 'xasimo', 'kefi'].map((id) => ({ id, label: id })),
+    }
+  }
+
+  async sendTrackToHa({ uri, folder, filename }) {
+    const track = this.mockTracks.find((candidate) => candidate.uri === uri)
+    const resolvedFilename = filename || track?.displayName || 'track.mp3'
+    const currentTitle = track?.title || resolvedFilename
+    const key = `${folder}/${resolvedFilename}`
+
+    if (this.haUploadedFiles.has(key)) {
+      this.notifyListeners('haUploadProgress', {
+        done: 1,
+        total: 1,
+        currentTitle,
+        failed: 0,
+      })
+      return { saved: false, skipped: true, folder, filename: resolvedFilename }
+    }
+
+    this.haUploadedFiles.add(key)
+    this.notifyListeners('haUploadProgress', {
+      done: 1,
+      total: 1,
+      currentTitle,
+      failed: 0,
+    })
+    return { saved: true, skipped: false, folder, filename: resolvedFilename }
+  }
+
+  async sendPlaylistToHa({ uris, folder }) {
+    const list = Array.isArray(uris) ? uris : []
+    const total = list.length
+    let saved = 0
+    let skipped = 0
+    let failed = 0
+
+    for (let i = 0; i < list.length; i++) {
+      const uri = list[i]
+      const track = this.mockTracks.find((candidate) => candidate.uri === uri)
+      const resolvedFilename = track?.displayName || `track-${i + 1}.mp3`
+      const currentTitle = track?.title || resolvedFilename
+
+      await new Promise((resolve) => setTimeout(resolve, 120))
+
+      if (!track && !uri) {
+        failed += 1
+      } else {
+        const key = `${folder}/${resolvedFilename}`
+        if (this.haUploadedFiles.has(key)) {
+          skipped += 1
+        } else {
+          this.haUploadedFiles.add(key)
+          saved += 1
+        }
+      }
+
+      this.notifyListeners('haUploadProgress', {
+        done: i + 1,
+        total,
+        currentTitle,
+        failed,
+      })
+    }
+
+    return { total, saved, skipped, failed }
+  }
+
+  emitCastState() {
+    this.notifyListeners('castState', { ...this.castState })
   }
 
   /**
