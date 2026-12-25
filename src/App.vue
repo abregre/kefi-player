@@ -8,8 +8,10 @@ import { useI18n } from './i18n'
 import MiniPlayer from './components/MiniPlayer.vue'
 import TabBar from './components/TabBar.vue'
 import SelectionMenu from './components/SelectionMenu.vue'
+import UpdateSheet from './components/UpdateSheet.vue'
 import { usePlayer } from './composables/usePlayer'
 import { useListMode } from './composables/useListMode'
+import { useAppUpdate } from './composables/useAppUpdate'
 import router from './router'
 import { Ytdlp } from './plugins/ytdlp'
 import { unlocked } from './composables/useEasterEgg'
@@ -17,6 +19,7 @@ import { unlocked } from './composables/useEasterEgg'
 const player = usePlayer()
 const { t } = useI18n()
 const { selecting, reordering } = useListMode()
+const { initializeAppUpdate } = useAppUpdate()
 
 /*
  * T11 skips an unplayable file and moves on; Must Have 13 wants that REPORTED rather
@@ -49,6 +52,7 @@ onMounted(() => {
   // and takes the first snapshot so the first render is never a default value.
   player.initialize()
   void openSharedDownload()
+  void initializeAppUpdate()
   void Ytdlp.addListener('sharedUrl', () => {
     void openSharedDownload()
   })
@@ -114,6 +118,7 @@ watch(player.lastError, (value) => {
     <p v-if="skipNotice" class="skip-notice" role="status">{{ t('error.trackUnavailable') }}</p>
     <MiniPlayer />
     <TabBar />
+    <UpdateSheet />
   </div>
 </template>
 

@@ -70,11 +70,12 @@ Deliberately **not** in this version: sleep timer and playback speed.
 ## Permission model
 
 The app asks for one runtime permission: **`READ_MEDIA_AUDIO`** on Android 13+,
-falling back to `READ_EXTERNAL_STORAGE` (`maxSdkVersion="32"`) below it. Nothing leaves
-the device by default. `POST_NOTIFICATIONS` is declared for the playback notifications,
+falling back to `READ_EXTERNAL_STORAGE` (`maxSdkVersion="32"`) below it. The only
+connection it makes on its own is the daily update check described below. `POST_NOTIFICATIONS` is declared for the playback notifications,
 `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_MEDIA_PLAYBACK` for foreground playback, and
-`INTERNET` / `ACCESS_NETWORK_STATE` / `ACCESS_WIFI_STATE` for optional network features
-that stay off until you set them up.
+`INTERNET` / `ACCESS_NETWORK_STATE` / `ACCESS_WIFI_STATE` for the update check and for
+optional network features that stay off until you set them up. `REQUEST_INSTALL_PACKAGES`
+lets an update open Android's installer, after you allow it in Android's own settings.
 
 The Library screen renders three distinct states rather than a blank list:
 
@@ -254,7 +255,8 @@ npm run apk:release
 ```
 
 The bump command requires a clean Git working tree, so commit or stash work
-first. Push the resulting commit and tag when ready: `git push --follow-tags`.
+first. Push the resulting commit and tag when ready: `git push --follow-tags`, then publish the
+APK as a GitHub release, because that is where installed apps look for updates.
 Non-release builds receive a development version such as
 `1.0.0-dev.4+gabcdef0` (or `0.0.0-dev...` before the first release tag).
 
@@ -264,6 +266,23 @@ Non-release builds receive a development version such as
 nobody who already installed the app can ever update it.
 
 Without a keystore, `npm run apk` (debug) still works; only release builds need one.
+
+## In-app updates
+
+Once a day, when it is opened, the app asks the GitHub API for the latest release of this
+repository. If its tag is newer than the installed version, a sheet offers it once; after **Not
+now** it stays in Settings → About, where the check can also be run by hand or switched off.
+**Update** downloads the APK, compares it with the SHA-256 GitHub reports, checks that it is a newer
+build of this same app, and hands it to Android's installer. Android accepts it only if it is signed
+with the same key.
+
+A release reaches users only when it is published (not a draft or pre-release), its tag is
+`vMAJOR.MINOR.PATCH`, and one `.apk` is attached. The sheet shows the first four bullets of the
+release notes, English first and Greek under a `## Ελληνικά` heading. In a bullet that starts with
+bold text, only the bold part is shown.
+
+Debug builds do not check on their own. To try the whole flow, build with
+`VITE_UPDATE_FEED=<url>` pointing to a JSON file shaped like GitHub's `releases/latest`.
 
 ## Android facts worth knowing before editing
 

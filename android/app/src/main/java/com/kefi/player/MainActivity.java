@@ -112,6 +112,7 @@ public class MainActivity extends BridgeActivity {
         // npm-installed ones are, and must be registered before the bridge starts.
         registerPlugin(PlayerPlugin.class);
         registerPlugin(YtdlpPlugin.class);
+        registerPlugin(UpdaterPlugin.class);
         super.onCreate(savedInstanceState);
         captureSharedUrl(getIntent());
 

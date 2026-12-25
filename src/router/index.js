@@ -12,6 +12,7 @@ import { unlocked } from '../composables/useEasterEgg'
 import { usePlaylists } from '../composables/usePlaylists'
 import { useTrackMenu } from '../composables/useTrackMenu'
 import { useListMode } from '../composables/useListMode'
+import { useAppUpdate } from '../composables/useAppUpdate'
 import { sortSheetOpen } from '../views/LibraryView.vue'
 
 // `usePlaylists()` is a plain function (no lifecycle hooks), so calling it here — outside
@@ -23,6 +24,7 @@ const { playlists } = usePlaylists()
 // `TrackRow`'s options button opens, not a private copy.
 const { isOpen: trackMenuOpen, closeTrackMenu } = useTrackMenu()
 const { mode: listMode, sheetOpen: selectionSheetOpen, exitListMode } = useListMode()
+const { sheetOpen: updateSheetOpen, closeSheet: closeUpdateSheet } = useAppUpdate()
 
 /**
  * Hash history, not web history: Capacitor serves the bundle from a local origin
@@ -73,6 +75,10 @@ export const router = createRouter({
  */
 export function wireHardwareBack() {
   CapacitorApp.addListener('backButton', () => {
+    if (updateSheetOpen.value) {
+      closeUpdateSheet()
+      return
+    }
     if (trackMenuOpen.value) {
       closeTrackMenu()
       return

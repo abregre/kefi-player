@@ -9,6 +9,7 @@ import { usePlaybackSettings } from '../composables/usePlaybackSettings'
 import { useLibrary } from '../composables/useLibrary'
 import { useCast } from '../composables/useCast'
 import HomeAssistantSettings from '../components/HomeAssistantSettings.vue'
+import UpdateSettings from '../components/UpdateSettings.vue'
 
 const { locale, t, setLocale } = useI18n()
 const route = useRoute()
@@ -263,6 +264,7 @@ async function addWidget() {
         <p class="app-version">{{ t('settings.about.version', { version }) }}</p>
         <p class="about-body">{{ t('settings.about.body') }}</p>
       </div>
+      <UpdateSettings />
     </template>
   </section>
 </template>
