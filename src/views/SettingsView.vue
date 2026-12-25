@@ -1,95 +1,56 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { LOCALES, useI18n } from '../i18n'
 import { Player } from '../plugins/player'
 import { registerTap } from '../composables/useEasterEgg'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useSoundSettings } from '../composables/useSoundSettings'
 import { usePlaybackSettings } from '../composables/usePlaybackSettings'
 import { useLibrary } from '../composables/useLibrary'
 import { useCast } from '../composables/useCast'
+import HomeAssistantSettings from '../components/HomeAssistantSettings.vue'
 
 const { locale, t, setLocale } = useI18n()
+const route = useRoute()
 const router = useRouter()
+const version = __APP_VERSION__
 const { sound, load: loadSound } = useSoundSettings()
 loadSound()
 const { hideShortTracks, setHideShortTracks, minDurationSec, setMinDurationSec } = useLibrary()
 const cast = useCast()
 
-const haUrlInput = ref(cast.haUrl.value)
-const haTokenInput = ref(cast.haToken.value)
-const showToken = ref(false)
-const castTested = ref(false)
-const lastTestResult = ref(null)
-
-watch(
-  () => cast.haUrl.value,
-  (val) => {
-    if (!haUrlInput.value && val) haUrlInput.value = val
+const section = computed(() => route.params.section || null)
+const categories = computed(() => [
+  { id: 'playback', title: t('settings.playback'), summary: t('settings.playback.summary') },
+  { id: 'sound', title: t('sound.title'), summary: t('settings.sound.summary') },
+  { id: 'library', title: t('settings.library'), summary: t('settings.library.summary') },
+  { id: 'display', title: t('settings.display'), summary: t('settings.display.summary') },
+  {
+    id: 'home-assistant',
+    title: t('cast.settingsSection'),
+    summary: t('cast.settingsSummary'),
+    hidden: !cast.hasToken.value,
   },
+  { id: 'language', title: t('settings.language'), value: t(`settings.language.${locale.value}`) },
+  { id: 'about', title: t('settings.about'), value: version },
+])
+const title = computed(
+  () => categories.value.find((category) => category.id === section.value)?.title ?? t('settings.title'),
 )
 
-watch(
-  () => cast.haToken.value,
-  (val) => {
-    if (!haTokenInput.value && val) haTokenInput.value = val
-  },
-)
+const HOME_ASSISTANT_HOLD_MS = 3000
+let holdTimer = null
 
-const castStatus = computed(() => {
-  if (castTested.value && lastTestResult.value) {
-    if (!lastTestResult.value.ok) {
-      return {
-        kind: 'err',
-        text: lastTestResult.value.error || cast.castError.value || t('error.generic'),
-      }
-    }
-    if (lastTestResult.value.btConnected) {
-      return { kind: 'ok', text: t('cast.statusConnectedBtOk') }
-    }
-    return { kind: 'off', text: t('cast.statusConnectedBtOff') }
-  }
-  if (cast.castError.value) {
-    return { kind: 'err', text: cast.castError.value }
-  }
-  if (cast.btConnected.value) {
-    return { kind: 'ok', text: t('cast.statusConnectedBtOk') }
-  }
-  if (cast.connected.value) {
-    return { kind: 'off', text: t('cast.statusConnectedBtOff') }
-  }
-  return { kind: 'off', text: t('cast.statusNotTested') }
-})
-
-const CAST_HOLD_MS = 3000
-const showCast = ref(cast.hasToken.value)
-const castSection = ref(null)
-let castHoldTimer = null
-
-function startCastHold() {
-  cancelCastHold()
-  if (showCast.value) return
-  castHoldTimer = setTimeout(async () => {
-    showCast.value = true
-    await nextTick()
-    castSection.value?.scrollIntoView({ block: 'start', behavior: 'smooth' })
-  }, CAST_HOLD_MS)
+function startHold() {
+  cancelHold()
+  holdTimer = setTimeout(() => router.push('/settings/home-assistant'), HOME_ASSISTANT_HOLD_MS)
 }
 
-function cancelCastHold() {
-  clearTimeout(castHoldTimer)
+function cancelHold() {
+  clearTimeout(holdTimer)
 }
 
-onBeforeUnmount(cancelCastHold)
-
-async function onTestAndSaveCast() {
-  const result = await cast.saveAndTestSettings({
-    haUrl: haUrlInput.value,
-    haToken: haTokenInput.value,
-  })
-  lastTestResult.value = result
-  castTested.value = true
-}
+onBeforeUnmount(cancelHold)
 
 const sliderSec = ref(minDurationSec.value || 60)
 watch(minDurationSec, (val) => {
@@ -142,201 +103,167 @@ async function addWidget() {
 
 <template>
   <section class="page">
-    <h1 class="page-title">{{ t('settings.title') }}</h1>
-
-    <h2 class="section-title">{{ t('settings.language') }}</h2>
-    <div class="card" role="radiogroup" :aria-label="t('settings.language')">
-      <button
-        v-for="code in LOCALES"
-        :key="code"
-        type="button"
-        class="option"
-        role="radio"
-        :aria-checked="locale === code"
-        :class="{ selected: locale === code }"
-        @click="setLocale(code)"
-      >
-        <span>{{ t(`settings.language.${code}`) }}</span>
-        <span v-if="locale === code" class="tick" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-            <path d="m5 13 4.5 4.5L19 7" />
-          </svg>
-        </span>
+    <h1 v-if="!section" class="page-title">{{ title }}</h1>
+    <header v-else class="bar">
+      <button type="button" class="icon-button" :aria-label="t('sound.back')" @click="router.back()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+          <path d="M15 5.5 9 12l6 6.5" />
+        </svg>
       </button>
-    </div>
+      <h1 class="bar-title">{{ title }}</h1>
+    </header>
 
-    <h2 class="section-title">{{ t('sound.title') }}</h2>
-    <div class="card">
-      <button type="button" class="option" @click="router.push('/settings/equalizer')"><span>{{ t('sound.equalizer') }}</span><span class="summary">{{ sound?.equalizer?.enabled ? t('sound.on') : t('sound.off') }} ›</span></button>
-      <button type="button" class="option" @click="router.push('/settings/volume-booster')"><span>{{ t('sound.booster') }}</span><span class="summary">{{ sound?.volumeBooster?.enabled ? t('sound.on') : t('sound.off') }} ›</span></button>
-    </div>
+    <nav v-if="!section" class="card">
+      <RouterLink
+        v-for="category in categories.filter((item) => !item.hidden)"
+        :key="category.id"
+        class="option category"
+        :to="`/settings/${category.id}`"
+      >
+        <span class="category-text">
+          <span>{{ category.title }}</span>
+          <span v-if="category.summary" class="category-summary">{{ category.summary }}</span>
+        </span>
+        <span class="summary">{{ category.value }} ›</span>
+      </RouterLink>
+    </nav>
 
-    <template v-if="showCast">
-      <h2 ref="castSection" class="section-title">{{ t('cast.settingsSection') }}</h2>
+    <template v-else-if="section === 'playback'">
       <div class="card">
-        <div class="field-row">
-          <label class="field-label" for="ha-url-input">{{ t('cast.haUrlLabel') }}</label>
-          <div class="field-input-wrap">
-            <input
-              id="ha-url-input"
-              v-model="haUrlInput"
-              type="url"
-              inputmode="url"
-              spellcheck="false"
-              autocapitalize="none"
-              class="field-input"
-              :placeholder="t('cast.haUrlPlaceholder')"
-            />
-          </div>
-        </div>
-        <div class="field-row">
-          <label class="field-label" for="ha-token-input">{{ t('cast.haTokenLabel') }}</label>
-          <div class="field-input-wrap">
-            <input
-              id="ha-token-input"
-              v-model="haTokenInput"
-              :type="showToken ? 'text' : 'password'"
-              spellcheck="false"
-              autocapitalize="none"
-              class="field-input"
-              :placeholder="t('cast.haTokenPlaceholder')"
-            />
-            <button
-              type="button"
-              class="field-icon-btn"
-              :aria-label="showToken ? t('cast.hideToken') : t('cast.showToken')"
-              @click="showToken = !showToken"
-            >
-              <svg v-if="showToken" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-                <path d="M3 3l18 18" />
-                <path d="M10.58 10.58a2 2 0 0 0 2.83 2.83" />
-                <path d="M9.88 5.09A9.77 9.77 0 0 1 12 4.9c6.5 0 10 7.1 10 7.1a16.8 16.8 0 0 1-3.36 4.35" />
-                <path d="M6.61 6.61A16.7 16.7 0 0 0 2 12s3.5 7.1 10 7.1a9.8 9.8 0 0 0 4.3-.98" />
-              </svg>
-              <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-                <path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z" />
-                <circle cx="12" cy="12" r="2.8" />
-              </svg>
-            </button>
-          </div>
-        </div>
-        <div class="card-footer-pad">
-          <div class="compact-status-line">
-            <span>{{ t('cast.statusLabel') }}</span>
-            <span class="status-badge" :class="castStatus.kind" role="status">{{ castStatus.text }}</span>
-          </div>
-          <button
-            type="button"
-            class="primary-btn"
-            :disabled="cast.testing.value"
-            @click="onTestAndSaveCast"
+        <label class="option toggle">
+          <span>{{ t('settings.playback.resume') }}</span>
+          <input
+            type="checkbox"
+            :checked="resumeTracks"
+            @change="setResumeTracks($event.target.checked)"
           >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
-              <path d="m5 13 4.5 4.5L19 7" />
-            </svg>
-            {{ cast.testing.value ? t('cast.testing') : t('cast.saveAndTest') }}
-          </button>
-        </div>
+        </label>
       </div>
-      <p class="note">{{ t('cast.tokenHint') }}</p>
+      <p class="note">{{ t('settings.playback.resume.hint') }}</p>
+      <div class="card">
+        <label class="option toggle">
+          <span>{{ t('settings.playback.continue') }}</span>
+          <input
+            type="checkbox"
+            :checked="continuePlaylists"
+            @change="setContinuePlaylists($event.target.checked)"
+          >
+        </label>
+      </div>
+      <p class="note">{{ t('settings.playback.continue.hint') }}</p>
     </template>
 
-    <h2 class="section-title">{{ t('settings.playback') }}</h2>
-    <div class="card">
-      <label class="option toggle">
-        <span>{{ t('settings.playback.resume') }}</span>
-        <input
-          type="checkbox"
-          :checked="resumeTracks"
-          @change="setResumeTracks($event.target.checked)"
-        >
-      </label>
-    </div>
-    <p class="note">{{ t('settings.playback.resume.hint') }}</p>
-    <div class="card">
-      <label class="option toggle">
-        <span>{{ t('settings.playback.continue') }}</span>
-        <input
-          type="checkbox"
-          :checked="continuePlaylists"
-          @change="setContinuePlaylists($event.target.checked)"
-        >
-      </label>
-    </div>
-    <p class="note">{{ t('settings.playback.continue.hint') }}</p>
-    <div class="card">
-      <label class="option toggle">
-        <span>{{ t('settings.playback.notification') }}</span>
-        <input
-          type="checkbox"
-          :checked="controlsNotification"
-          @change="setControlsNotification($event.target.checked)"
-        >
-      </label>
-    </div>
-    <p class="note">{{ t('settings.playback.notification.hint') }}</p>
+    <template v-else-if="section === 'sound'">
+      <div class="card">
+        <button type="button" class="option" @click="router.push('/settings/equalizer')"><span>{{ t('sound.equalizer') }}</span><span class="summary">{{ sound?.equalizer?.enabled ? t('sound.on') : t('sound.off') }} ›</span></button>
+        <button type="button" class="option" @click="router.push('/settings/volume-booster')"><span>{{ t('sound.booster') }}</span><span class="summary">{{ sound?.volumeBooster?.enabled ? t('sound.on') : t('sound.off') }} ›</span></button>
+      </div>
+    </template>
 
-    <h2 class="section-title">{{ t('settings.library') }}</h2>
-    <div class="card">
-      <label class="option toggle">
-        <span>{{ t('settings.library.hideShort') }}</span>
-        <input
-          type="checkbox"
-          :checked="hideShortTracks"
-          @change="setHideShortTracks($event.target.checked)"
-        >
-      </label>
+    <template v-else-if="section === 'library'">
+      <div class="card">
+        <label class="option toggle">
+          <span>{{ t('settings.library.hideShort') }}</span>
+          <input
+            type="checkbox"
+            :checked="hideShortTracks"
+            @change="setHideShortTracks($event.target.checked)"
+          >
+        </label>
 
-      <div v-if="hideShortTracks" class="threshold-section">
-        <div class="threshold-header">
-          <span class="threshold-title">{{ t('settings.library.threshold') }}</span>
-          <span class="threshold-value">{{ t('settings.library.thresholdVal', { sec: sliderSec }) }}</span>
-        </div>
-        <input
-          type="range"
-          class="threshold-slider"
-          min="20"
-          max="80"
-          step="1"
-          :value="sliderSec"
-          :aria-label="t('settings.library.threshold')"
-          @input="onThresholdInput"
-          @change="onThresholdChange"
-        />
-        <div class="threshold-limits">
-          <span>20s</span>
-          <span>80s</span>
+        <div v-if="hideShortTracks" class="threshold-section">
+          <div class="threshold-header">
+            <span class="threshold-title">{{ t('settings.library.threshold') }}</span>
+            <span class="threshold-value">{{ t('settings.library.thresholdVal', { sec: sliderSec }) }}</span>
+          </div>
+          <input
+            type="range"
+            class="threshold-slider"
+            min="20"
+            max="80"
+            step="1"
+            :value="sliderSec"
+            :aria-label="t('settings.library.threshold')"
+            @input="onThresholdInput"
+            @change="onThresholdChange"
+          />
+          <div class="threshold-limits">
+            <span>20s</span>
+            <span>80s</span>
+          </div>
         </div>
       </div>
-    </div>
-    <p class="note">{{ t('settings.library.hideShort.hint') }}</p>
+      <p class="note">{{ t('settings.library.hideShort.hint') }}</p>
+    </template>
 
-    <h2 class="section-title">{{ t('settings.widget') }}</h2>
-    <div class="card">
-      <button type="button" class="option" @click="addWidget">
-        <span>{{ t('settings.widget.add') }}</span>
-        <span class="tick" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M12 5v14M5 12h14" />
-          </svg>
-        </span>
-      </button>
-    </div>
-    <p v-if="pinRefused" class="note">{{ t('settings.widget.manual') }}</p>
+    <template v-else-if="section === 'display'">
+      <div class="card">
+        <button type="button" class="option" @click="addWidget">
+          <span>{{ t('settings.widget.add') }}</span>
+          <span class="tick" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+          </span>
+        </button>
+      </div>
+      <p v-if="pinRefused" class="note">{{ t('settings.widget.manual') }}</p>
 
-    <h2 class="section-title">{{ t('settings.about') }}</h2>
-    <div
-      class="card about"
-      @click="registerTap()"
-      @pointerdown="startCastHold"
-      @pointerup="cancelCastHold"
-      @pointercancel="cancelCastHold"
-      @pointerleave="cancelCastHold"
-      @contextmenu.prevent
-    >
-      <p class="app-name">{{ t('app.name') }}</p>
-      <p class="about-body">{{ t('settings.about.body') }}</p>
-    </div>
+
+      <div class="card">
+        <label class="option toggle">
+          <span>{{ t('settings.playback.notification') }}</span>
+          <input
+            type="checkbox"
+            :checked="controlsNotification"
+            @change="setControlsNotification($event.target.checked)"
+          >
+        </label>
+      </div>
+      <p class="note">{{ t('settings.playback.notification.hint') }}</p>
+    </template>
+
+    <template v-else-if="section === 'home-assistant'">
+      <HomeAssistantSettings />
+    </template>
+
+    <template v-else-if="section === 'language'">
+      <div class="card" role="radiogroup" :aria-label="t('settings.language')">
+        <button
+          v-for="code in LOCALES"
+          :key="code"
+          type="button"
+          class="option"
+          role="radio"
+          :aria-checked="locale === code"
+          :class="{ selected: locale === code }"
+          @click="setLocale(code)"
+        >
+          <span>{{ t(`settings.language.${code}`) }}</span>
+          <span v-if="locale === code" class="tick" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <path d="m5 13 4.5 4.5L19 7" />
+            </svg>
+          </span>
+        </button>
+      </div>
+    </template>
+
+    <template v-else-if="section === 'about'">
+      <div
+        class="card about"
+        @click="registerTap()"
+        @pointerdown="startHold"
+        @pointerup="cancelHold"
+        @pointercancel="cancelHold"
+        @pointerleave="cancelHold"
+        @contextmenu.prevent
+      >
+        <p class="app-name">{{ t('app.name') }}</p>
+        <p class="app-version">{{ t('settings.about.version', { version }) }}</p>
+        <p class="about-body">{{ t('settings.about.body') }}</p>
+      </div>
+    </template>
   </section>
 </template>
 
@@ -351,17 +278,34 @@ async function addWidget() {
   margin: 0 0 1.2rem;
 }
 
-.section-title {
-  font-size: 0.72rem;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-  margin: 1.4rem 0 0.5rem;
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin: -0.4rem 0 1rem -0.5rem;
 }
 
-.section-title:first-of-type {
-  margin-top: 0;
+.bar-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.3rem;
+}
+
+.icon-button {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 2.4rem;
+  height: 2.4rem;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.icon-button svg {
+  width: 1.4rem;
+  height: 1.4rem;
 }
 
 .card {
@@ -369,6 +313,35 @@ async function addWidget() {
   border: 1px solid var(--border);
   border-radius: 0.85rem;
   overflow: hidden;
+}
+
+.card + .card,
+.note + .card {
+  margin-top: 1.1rem;
+}
+
+.category {
+  gap: 1rem;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.category-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.category-summary {
+  color: var(--text-muted);
+  font-size: 0.78rem;
+}
+
+.app-version {
+  margin: 0 0 0.6rem;
+  color: var(--text-muted);
+  font-size: 0.85rem;
 }
 
 .option {
@@ -480,128 +453,4 @@ async function addWidget() {
   color: var(--text-muted);
 }
 
-.field-row {
-  padding: 0.72rem 0.9rem;
-  border-bottom: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-}
-
-.field-label {
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--text-muted);
-}
-
-.field-input-wrap {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 0.55rem;
-  padding: 0.45rem 0.65rem;
-}
-
-.field-input-wrap:focus-within {
-  border-color: var(--accent);
-}
-
-.field-input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  background: transparent;
-  font: inherit;
-  font-size: 0.85rem;
-  color: var(--text);
-  outline: none;
-  user-select: text;
-  -webkit-user-select: text;
-}
-
-.field-icon-btn {
-  border: 0;
-  background: transparent;
-  color: var(--text-muted);
-  padding: 0.15rem;
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-}
-
-.field-icon-btn svg {
-  width: 1.05rem;
-  height: 1.05rem;
-}
-
-.card-footer-pad {
-  padding: 0.72rem 0.9rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-}
-
-.compact-status-line {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.6rem;
-  font-size: 0.76rem;
-  color: var(--text-muted);
-}
-
-.status-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.32rem;
-  padding: 0.24rem 0.58rem;
-  border-radius: 999px;
-  font-size: 0.74rem;
-  font-weight: 600;
-  max-width: 70%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.status-badge.ok {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-.status-badge.off {
-  background: var(--surface-2);
-  color: var(--text-muted);
-}
-
-.status-badge.err {
-  background: var(--danger-soft);
-  color: var(--danger);
-}
-
-.primary-btn {
-  width: 100%;
-  padding: 0.68rem 0.9rem;
-  border: 0;
-  border-radius: 0.6rem;
-  background: var(--accent);
-  color: var(--on-accent);
-  font-size: 0.85rem;
-  font-weight: 700;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.45rem;
-}
-
-.primary-btn:disabled {
-  opacity: 0.55;
-}
-
-.primary-btn svg {
-  width: 1rem;
-  height: 1rem;
-}
 </style>

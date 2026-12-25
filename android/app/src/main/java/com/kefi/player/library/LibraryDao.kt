@@ -138,6 +138,12 @@ interface LibraryDao {
     @Query("DELETE FROM playlist_items WHERE playlistId = :playlistId AND path = :path")
     suspend fun deleteItem(playlistId: Long, path: String)
 
+    @Transaction
+    suspend fun deleteItems(playlistId: Long, paths: List<String>): List<PlaylistWithCount> {
+        for (path in paths) deleteItem(playlistId, path)
+        return listPlaylistsWithCounts()
+    }
+
     /**
      * Rewrites playlist [playlistId]'s full order to match [paths] (the complete ordered list,
      * not a from/to index pair — simpler and less error-prone for the caller, per the plan).
@@ -201,11 +207,16 @@ interface LibraryDao {
      * needing to check first whether the path is already a favourite.
      */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertFavorite(favorite: FavoriteTrack)
+    suspend fun insertFavorites(favorites: List<FavoriteTrack>)
 
     /** Removes a favourite by path. A no-op if it was not favourited. */
     @Query("DELETE FROM favorites WHERE path = :path")
     suspend fun deleteFavorite(path: String)
+
+    @Transaction
+    suspend fun deleteFavorites(paths: List<String>) {
+        for (path in paths) deleteFavorite(path)
+    }
 
     /**
      * Removes [path] from every playlist and from favourites in one transaction, then returns
@@ -219,9 +230,11 @@ interface LibraryDao {
      * notification that can never be dismissed.
      */
     @Transaction
-    suspend fun removePathEverywhere(path: String): List<PlaylistWithCount> {
-        deleteItemsByPath(path)
-        deleteFavorite(path)
+    suspend fun removePathsEverywhere(paths: List<String>): List<PlaylistWithCount> {
+        for (path in paths) {
+            deleteItemsByPath(path)
+            deleteFavorite(path)
+        }
         return listPlaylistsWithCounts()
     }
 

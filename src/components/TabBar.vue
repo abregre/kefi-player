@@ -2,10 +2,12 @@
 // Bottom tab bar. Only the top-level destinations live here;
 // Now Playing is reached from the mini-player (T17), not from a tab.
 import { computed } from 'vue'
+import { useRoute } from 'vue-router'
 import { useI18n } from '../i18n'
 import { unlocked } from '../composables/useEasterEgg'
 
 const { t } = useI18n()
+const route = useRoute()
 
 const tabs = computed(() => {
   const base = [
@@ -21,7 +23,7 @@ const tabs = computed(() => {
 
 <template>
   <nav class="tabbar">
-    <RouterLink v-for="tab in tabs" :key="tab.to" class="tab" :to="tab.to">
+    <RouterLink v-for="tab in tabs" :key="tab.to" class="tab" :class="{ active: route.path.startsWith(tab.to) }" :to="tab.to">
       <span v-if="tab.to === '/library'" class="glyph" aria-hidden="true">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
           <path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H8v16H5.5A1.5 1.5 0 0 1 4 18.5v-13Z" />
@@ -71,9 +73,7 @@ const tabs = computed(() => {
   background: var(--surface-2);
 }
 
-/* vue-router adds both classes; -active alone would also light Settings up while
-   on a future nested settings route, which is the behaviour we want. */
-.tab.router-link-active {
+.tab.active {
   color: var(--accent);
 }
 

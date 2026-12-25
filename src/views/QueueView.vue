@@ -9,6 +9,8 @@ import { useLazyArtwork } from '../composables/useLazyArtwork'
 import { useDragReorder } from '../composables/useDragReorder'
 import { useSwipeRemove } from '../composables/useSwipeRemove'
 import { useTrackMenu } from '../composables/useTrackMenu'
+import { useListMode } from '../composables/useListMode'
+import { useLongPress } from '../composables/useLongPress'
 import { formatMs } from '../utils/format'
 import TrackRow from '../components/TrackRow.vue'
 import TrackMenu from '../components/TrackMenu.vue'
@@ -18,6 +20,7 @@ const { t } = useI18n()
 const player = usePlayer()
 const { trackByUri } = useLibrary()
 const { openTrackMenu } = useTrackMenu()
+const { mode, scope, startSelect, startReorder, dropSelected, exitListMode } = useListMode()
 const { createPlaylist, addToPlaylist } = usePlaylists()
 
 const queue = ref([])
@@ -71,8 +74,12 @@ const remainingKnown = computed(() =>
 
 async function refreshQueue() {
   const result = await player.getQueue()
+  const edited =
+    result.items.length !== queue.value.length ||
+    result.items.some((item, index) => item.uri !== queue.value[index].uri)
   queue.value = result.items
   currentIndex.value = result.currentIndex
+  if (scope.value?.kind === 'queue') dropSelected((index) => edited || index <= result.currentIndex)
 }
 
 // Native pushes update these refs when a track advances or any timeline edit lands. Refetch the
@@ -110,18 +117,34 @@ async function onDrop(from, to) {
 const { dragIndex, dragOffset, shiftFor } = useDragReorder(trackList, {
   rowCount: () => displayTracks.value.length,
   onDrop,
-  ignore: '.row-menu',
+  handle: '.reordering .row-menu',
+  minIndex: () => currentIndex.value + 1,
 })
 
 async function onSwipeRemove(index) {
-  if (await player.removeQueueItem(index)) await refreshQueue()
+  if (await player.removeQueueItems([index])) await refreshQueue()
 }
 
 const { swipeIndex, swipeOffset, swipeProgress } = useSwipeRemove(trackList, {
   onRemove: onSwipeRemove,
-  // A row already picked up by the reorder gesture must not also be swipeable.
-  isBlocked: () => dragIndex.value !== null,
+  isBlocked: () => mode.value !== null,
   ignore: '.row-menu',
+})
+
+useLongPress(trackList, {
+  selector: '.row-wrap',
+  ignore: '.row-menu',
+  isBlocked: () => mode.value !== null,
+  onLongPress: (row) => {
+    if (!row.dataset.rowIndex) return
+    const index = Number(row.dataset.rowIndex)
+    startSelect({
+      scope: { kind: 'queue', canReorder: upcomingCount.value > 1 },
+      key: index,
+      track: displayTracks.value[index],
+      all: () => displayTracks.value.map((track, i) => [i, track]).slice(currentIndex.value + 1),
+    })
+  },
 })
 
 function jumpTo(index) {
@@ -199,7 +222,7 @@ async function onSavePlaylist() {
 
 <template>
   <section class="page">
-    <header class="bar">
+    <header class="bar pinned">
       <button type="button" class="icon-button" :aria-label="t('trackMenu.back')" @click="router.back()">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
           <path d="m16 5-7 7 7 7" />
@@ -214,7 +237,14 @@ async function onSavePlaylist() {
           </template>
         </p>
       </div>
+      <button v-if="mode !== null" type="button" class="link" @click="exitListMode">
+        {{ mode === 'reorder' ? t('reorder.done') : t('selection.cancel') }}
+      </button>
+      <button v-else-if="upcomingCount > 1" type="button" class="link" @click="startReorder">
+        {{ t('reorder.start') }}
+      </button>
       <button
+        v-if="mode === null"
         type="button"
         class="icon-button"
         :disabled="displayTracks.length === 0"
@@ -259,6 +289,8 @@ async function onSavePlaylist() {
           :track="track"
           :active="index === currentIndex"
           :playing="index === currentIndex && player.isPlaying.value"
+          :select-key="index"
+          :editable="index > currentIndex"
           @select="jumpTo(index)"
           @options="openOptions(track, index)"
         />
@@ -361,7 +393,6 @@ async function onSavePlaylist() {
 .bar-heading {
   flex: 1;
   min-width: 0;
-  text-align: center;
 }
 
 .bar-title {
@@ -386,10 +417,30 @@ async function onSavePlaylist() {
   color: var(--text);
 }
 
+.pinned {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  margin-top: calc(-1 * (var(--safe-top) + 0.6rem));
+  margin-inline: -1rem;
+  padding: calc(var(--safe-top) + 0.6rem) 1rem 0.3rem;
+  background: var(--bg);
+}
+
+.link {
+  flex-shrink: 0;
+  padding: 0.5rem 0.4rem;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 0.88rem;
+  font-weight: 500;
+}
+
 .icon-button:disabled { opacity: 0.35; }
 .icon-button svg { width: 1.4rem; height: 1.4rem; }
 .list { margin: 0; padding: 0; list-style: none; }
-.row-wrap { transition: transform 0.18s ease; }
+.row-wrap { transition: transform 0.18s ease; scroll-margin-top: calc(var(--safe-top) + 4.2rem); }
 .row-wrap.dragging { position: relative; z-index: 1; opacity: 0.92; }
 /* The swiped row rides above its neighbours so the travel reads as one row leaving the
    list, rather than as a row sliding behind the ones next to it. */

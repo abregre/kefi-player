@@ -145,17 +145,17 @@ import { registerPlugin } from '@capacitor/core'
  *   Replaces the whole queue and starts playback at `startIndex` (default 0).
  * @property {() => Promise<{ items: QueueEntry[], currentIndex: number }>} getQueue
  * @property {(options: { from: number, to: number }) => Promise<PlayerSnapshot>} moveQueueItem
- * @property {(options: { index: number }) => Promise<PlayerSnapshot>} removeQueueItem
+ * @property {(options: { indexes: number[] }) => Promise<PlayerSnapshot>} removeQueueItems
  * @property {(options: { index: number }) => Promise<PlayerSnapshot>} jumpToQueueIndex
  * @property {() => Promise<PlayerSnapshot>} clearQueue
- *   Empties the queue and stops playback. Unlike `removeQueueItem` this also discards the
+ *   Empties the queue and stops playback. Unlike `removeQueueItems` this also discards the
  *   current item — that is the point of it.
  * @property {() => Promise<PlayerSnapshot & { removed: number }>} clearPlayedQueueItems
  *   Drops every entry before the current one; playback is untouched and the playing track
  *   becomes index 0. `removed` is how many went, so a no-op (`0`) is distinguishable from a
  *   real edit — the snapshot alone cannot say.
- * @property {(options: { uri: string }) => Promise<PlayerSnapshot>} addToQueue
- * @property {(options: { uri: string }) => Promise<PlayerSnapshot>} playNext
+ * @property {(options: { uris: string[] }) => Promise<PlayerSnapshot>} addToQueue
+ * @property {(options: { uris: string[] }) => Promise<PlayerSnapshot>} playNext
  * @property {() => Promise<PlayerSnapshot>} next
  * @property {() => Promise<PlayerSnapshot>} previous
  *   Media3's `seekToPrevious()` semantics: restarts the current track if more than ~3s in,
@@ -200,26 +200,26 @@ import { registerPlugin } from '@capacitor/core'
  * @property {(options: { id: number, name: string }) => Promise<void>} renamePlaylist
  * @property {(options: { id: number }) => Promise<void>} deletePlaylist
  *   Deletes the playlist and all its items. Not reversible; the UI confirms before calling this.
- * @property {(options: { id: number, paths: string[] }) => Promise<void>} addToPlaylist
+ * @property {(options: { id: number, paths: string[] }) => Promise<{ playlists: Array<{ id: number, name: string, count: number }> }>} addToPlaylist
  *   Appends `paths` to the end of the playlist, in the order given. A `path` is
  *   `folder + '/' + displayName` (see {@link PlayerTrack}`.displayName`) — the identity chosen
  *   with the user over the MediaStore numeric id. It does NOT survive the file being moved or
  *   renamed; that loss is an accepted consequence, not a bug, and every method below that takes
  *   or returns a `path`/`paths` uses this same identity. Idempotent per path: a path already in
  *   the playlist is not appended a second time.
- * @property {(options: { path: string }) => Promise<{ playlists: Array<{ id: number, name: string, count: number }> }>} removeFromAllPlaylists
+ * @property {(options: { paths: string[] }) => Promise<{ playlists: Array<{ id: number, name: string, count: number }> }>} removeFromAllPlaylists
  *   Removes `path` from every user playlist and from favourites in one atomic DB transaction,
  *   then returns the full updated playlist list (same shape as `listPlaylists`). Call this
- *   immediately after `deleteTrack` resolves `{ deleted: true }` so that JS-side state stays
+ *   immediately after `deleteTracks` reports what is really gone, so that JS-side state stays
  *   consistent without a separate `listPlaylists` round trip.
- * @property {(options: { id: number, path: string }) => Promise<void>} removeFromPlaylist
+ * @property {(options: { id: number, paths: string[] }) => Promise<{ playlists: Array<{ id: number, name: string, count: number }> }>} removeFromPlaylist
  * @property {(options: { id: number, paths: string[] }) => Promise<void>} reorderPlaylist
  *   `paths` is the FULL new order, not a from/to index pair — the caller always sends every
  *   path the playlist holds, rewritten in one transaction, never a partial patch.
  * @property {(options: { id: number }) => Promise<{ paths: string[] }>} listPlaylistPaths
  *   Current membership, in playlist order.
  * @property {() => Promise<{ paths: string[] }>} listFavorites
- * @property {(options: { path: string, favorite: boolean }) => Promise<{ favorite: boolean }>} setFavorite
+ * @property {(options: { paths: string[], favorite: boolean }) => Promise<void>} setFavorites
  *   Sets (not toggles) favourite status for one path and echoes back the resulting state.
  * @property {(options: { uri: string, type: 'ringtone' | 'notification' }) => Promise<{ granted: boolean }>} setAsRingtone
  *   Sets the device ringtone or notification tone to `uri`. Gated behind the `WRITE_SETTINGS`
@@ -233,7 +233,7 @@ import { registerPlugin } from '@capacitor/core'
  *   value, which is a normal outcome, not an error. `absolutePath` is a best-effort,
  *   display-only value (never an identity key, never used for a write) that can also be
  *   `null` on some devices/API levels where scoped storage does not expose it.
- * @property {(options: { uri: string }) => Promise<{ deleted: boolean, reason?: string }>} deleteTrack
+ * @property {(options: { uris: string[] }) => Promise<{ deleted: string[], cancelled: boolean }>} deleteTracks
  *   Deletes the file at `uri` from device storage. Three real outcomes, not just the two the
  *   type signature above shows: resolves `{ deleted: true }` when the file was actually
  *   deleted; resolves `{ deleted: false, reason: 'cancelled' }` when the user declines the

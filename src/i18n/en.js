@@ -35,6 +35,7 @@ export default {
   'library.sort.dateAdded': 'Recently added',
   'library.sort.artist': 'Artist',
   'library.sort.duration': 'Duration',
+  'library.sort.custom': 'Custom order',
   'library.noResults.title': 'Nothing matches “{query}”',
   'library.noResults.body': 'Try a shorter search — accents and case are ignored.',
 
@@ -128,6 +129,18 @@ export default {
   'trackMenu.sendToHaSaved': 'Saved to S7',
   'trackMenu.sendToHaSkipped': 'Already on S7',
 
+  'selection.count': '{count} selected',
+  'selection.countOne': '1 selected',
+  'selection.actions': 'Actions',
+  'selection.cancel': 'Cancel',
+  'selection.all': 'Select all',
+  'selection.confirmDelete': 'Delete {count} tracks from this device? This cannot be undone.',
+  'selection.deletePartial': 'Deleted {done} of {count}.',
+
+  'reorder.start': 'Reorder',
+  'reorder.action': 'Change order',
+  'reorder.done': 'Done',
+
   'permission.ask.title': 'Kefi needs access to your music',
   'permission.ask.body': 'Your audio files stay on the device. Nothing is uploaded anywhere.',
   'permission.ask.action': 'Allow access',
@@ -217,6 +230,11 @@ export default {
   'downloader.job.removeAria': 'Remove from list',
 
   'settings.title': 'Settings',
+  'settings.playback.summary': 'Resume, next playlist',
+  'settings.sound.summary': 'Equalizer, volume booster',
+  'settings.library.summary': 'Short audio files',
+  'settings.display': 'Display and notifications',
+  'settings.display.summary': 'Widget, controls',
   'settings.language': 'Language',
   'settings.language.el': 'Ελληνικά',
   'settings.language.en': 'English',
@@ -250,11 +268,11 @@ export default {
   'settings.library.hideShort.hint':
     'Ignores ringtones, voice notes, and short sound effects below the chosen duration in your library.',
 
-  'settings.widget': 'Home screen',
   'settings.widget.add': 'Add the player widget',
   'settings.widget.manual':
     'This launcher will not add widgets for an app. Add it from the launcher\u2019s own widget list instead: long-press the home screen, tap Widgets, then Kefi Player.',
   'settings.about': 'About',
+  'settings.about.version': 'Version {version}',
   'settings.about.body': 'A local music player. No accounts, and nothing leaves your device by default.',
 
   'error.trackUnavailable': 'That file could not be played, so it was skipped.',
@@ -268,6 +286,7 @@ export default {
   'cast.btOk': 'Bluetooth OK',
   'cast.btOff': 'Home Theater Bluetooth off',
   'cast.settingsSection': 'Home Assistant',
+  'cast.settingsSummary': 'Casting and track upload',
   'cast.haUrlLabel': 'Home Assistant URL',
   'cast.haUrlPlaceholder': 'http://homeassistant.local:8123',
   'cast.haTokenLabel': 'Access token',

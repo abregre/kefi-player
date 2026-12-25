@@ -34,6 +34,7 @@ export default {
   'library.sort.dateAdded': 'Πρόσφατα προστέθηκαν',
   'library.sort.artist': 'Καλλιτέχνης',
   'library.sort.duration': 'Διάρκεια',
+  'library.sort.custom': 'Δική μου σειρά',
   'library.noResults.title': 'Κανένα αποτέλεσμα για «{query}»',
   'library.noResults.body': 'Δοκίμασε πιο σύντομη αναζήτηση — τόνοι και κεφαλαία δεν μετρούν.',
 
@@ -129,6 +130,18 @@ export default {
   'trackMenu.sendToHaSaved': 'Αποθηκεύτηκε στο S7',
   'trackMenu.sendToHaSkipped': 'Υπάρχει ήδη στο S7',
 
+  'selection.count': '{count} επιλεγμένα',
+  'selection.countOne': '1 επιλεγμένο',
+  'selection.actions': 'Ενέργειες',
+  'selection.cancel': 'Άκυρο',
+  'selection.all': 'Επιλογή όλων',
+  'selection.confirmDelete': 'Διαγραφή {count} κομματιών από τη συσκευή; Δεν αναιρείται.',
+  'selection.deletePartial': 'Διαγράφηκαν {done} από {count}.',
+
+  'reorder.start': 'Σειρά',
+  'reorder.action': 'Αλλαγή σειράς',
+  'reorder.done': 'Τέλος',
+
   'permission.ask.title': 'Το Kefi χρειάζεται πρόσβαση στη μουσική σου',
   'permission.ask.body': 'Τα αρχεία μένουν στη συσκευή. Δεν ανεβαίνει τίποτα πουθενά.',
   'permission.ask.action': 'Να επιτραπεί',
@@ -219,6 +232,11 @@ export default {
   'downloader.job.removeAria': 'Αφαίρεση από τη λίστα',
 
   'settings.title': 'Ρυθμίσεις',
+  'settings.playback.summary': 'Συνέχεια κομματιού, επόμενη λίστα',
+  'settings.sound.summary': 'Ισοσταθμιστής, ενίσχυση',
+  'settings.library.summary': 'Σύντομα αρχεία ήχου',
+  'settings.display': 'Οθόνη και ειδοποιήσεις',
+  'settings.display.summary': 'Widget, χειριστήρια',
   'settings.language': 'Γλώσσα',
   'settings.language.el': 'Ελληνικά',
   'settings.language.en': 'English',
@@ -252,11 +270,11 @@ export default {
   'settings.library.hideShort.hint':
     'Αγνοεί ringtones, ηχητικά μηνύματα και εφέ κάτω από την επιλεγμένη διάρκεια στη βιβλιοθήκη.',
 
-  'settings.widget': 'Αρχική οθόνη',
   'settings.widget.add': 'Προσθήκη widget',
   'settings.widget.manual':
     'Αυτό το launcher δεν προσθέτει widget εκ μέρους της εφαρμογής. Πρόσθεσέ το από τη λίστα widget του launcher: παρατεταμένο πάτημα στην αρχική οθόνη, μετά «Widgets» και «Kefi Player».',
   'settings.about': 'Σχετικά',
+  'settings.about.version': 'Έκδοση {version}',
   'settings.about.body': 'Χωρίς λογαριασμούς, τίποτα δεν φεύγει από τη συσκευή σου από προεπιλογή.',
 
   'error.trackUnavailable': 'Το αρχείο δεν μπόρεσε να παίξει, το προσπεράσαμε.',
@@ -270,6 +288,7 @@ export default {
   'cast.btOk': 'Bluetooth OK',
   'cast.btOff': 'Home Theater εκτός Bluetooth',
   'cast.settingsSection': 'Home Assistant',
+  'cast.settingsSummary': 'Μετάδοση και αποστολή κομματιών',
   'cast.haUrlLabel': 'Διεύθυνση Home Assistant',
   'cast.haUrlPlaceholder': 'http://homeassistant.local:8123',
   'cast.haTokenLabel': 'Token πρόσβασης',

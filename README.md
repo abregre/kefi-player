@@ -145,8 +145,8 @@ for: the accepted cost is that moving or renaming a file drops it out of every p
 and out of favourites, silently, with nothing trying to chase it back. There is no
 content hashing.
 
-**What you can do**: create, rename, and delete a playlist; add and remove tracks; drag
-to reorder tracks inside a user-created playlist. Favorites and Recently added have a
+**What you can do**: create, rename, and delete a playlist; add and remove tracks; tap
+**Reorder** to drag tracks by their handle inside a user-created playlist. Favorites and Recently added have a
 fixed order and cannot be renamed, reordered, or deleted — they are smart lists over the
 same data, not rows in the `playlists` table.
 
@@ -200,8 +200,8 @@ Open it from Now Playing to see the ordered list and jump to any track. It opens
 track that is playing, not to the top, so the upcoming entries are what fills the screen.
 
 The current track and already-played entries are protected from queue edits; upcoming entries can
-be long-pressed and dragged to reorder, swiped sideways to drop, or removed from their options
-menu. Dragging a row to the top or bottom edge scrolls the list under it, so a track can be moved
+be dragged by their handle after tapping **Reorder**, swiped sideways to drop, or removed from
+their options menu. Dragging a row to the top or bottom edge scrolls the list under it, so a track can be moved
 further than one screenful. “Play next” inserts directly after the current item, while “Add to
 queue” appends to the end.
 
@@ -209,8 +209,22 @@ The header's ⋮ menu holds the queue-wide actions: **clear played** (drops ever
 current track; playback is untouched), **save as playlist** (writes the queue into a new Room
 playlist), and **clear queue**, which stops playback and empties it — destructive, so it sits
 behind a confirmation step. The first two are native calls of their own (`clearPlayedQueueItems`,
-`clearQueue`) rather than loops over `removeQueueItem`, which refuses to touch the current item or
+`clearQueue`) rather than calls to `removeQueueItems`, which refuses to touch the current item or
 anything before it by design.
+
+## Custom song order
+
+**Custom order** in the Songs sort sheet lets you arrange the whole library by hand. It starts from
+the order on screen, **Reorder** shows the drag handles, and playback follows it. Tracks added later
+go to the end. The order is stored as file paths in Preferences (`kefi.library.customOrder`), so
+hidden short files and tracks on a removed SD card keep their place.
+
+## Selecting several tracks
+
+Long-press a track in Songs, Folders, a playlist or the queue to start selecting, then tap more.
+**Actions** opens the menu for all of them: favorites, add to a playlist, play next, add to queue,
+remove from the playlist or queue, delete from the device. Actions follow the order you tapped, and
+deleting several files asks Android once on Android 11 and later. Back or **Cancel** leaves it.
 
 ## Roadmap
 

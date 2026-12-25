@@ -275,9 +275,9 @@ object PlayerController {
         ctrl.moveMediaItem(from, to)
     }
 
-    suspend fun removeQueueItem(index: Int): Unit = withController { ctrl ->
-        check(index > ctrl.currentMediaItemIndex) { "Only upcoming queue items may be removed" }
-        ctrl.removeMediaItem(index)
+    suspend fun removeQueueItems(indexes: List<Int>): Unit = withController { ctrl ->
+        check(indexes.all { it > ctrl.currentMediaItemIndex }) { "Only upcoming queue items may be removed" }
+        for (index in indexes.distinct().sortedDescending()) ctrl.removeMediaItem(index)
     }
 
     /**
@@ -313,13 +313,13 @@ object PlayerController {
         it.play()
     }
 
-    suspend fun addToQueue(item: MediaItem): Unit = withController { it.addMediaItem(item) }
+    suspend fun addToQueue(items: List<MediaItem>): Unit = withController { it.addMediaItems(items) }
 
-    suspend fun playNext(item: MediaItem): Unit = withController { ctrl ->
+    suspend fun playNext(items: List<MediaItem>): Unit = withController { ctrl ->
         check(ctrl.currentMediaItemIndex in 0 until ctrl.mediaItemCount) {
             "Cannot play next without an existing queue item; start playback or set a queue first"
         }
-        ctrl.addMediaItem(ctrl.currentMediaItemIndex + 1, item)
+        ctrl.addMediaItems(ctrl.currentMediaItemIndex + 1, items)
     }
 
     suspend fun setShuffle(enabled: Boolean): Unit = withController { it.setShuffleModeEnabled(enabled) }

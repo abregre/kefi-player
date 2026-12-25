@@ -64,8 +64,8 @@ export class PlayerWeb extends WebPlugin {
    * Mixed Greek/Latin on purpose — the collation and search behaviour is the part a browser CAN
    * exercise faithfully. Instance-level, mutable backing state, same as `queue`/`playlists`
    * above — this used to be a fresh literal built inline inside `listTracks()` on every call,
-   * which meant `deleteTrack` had nothing real to remove from and the "track disappeared" flow
-   * could never actually happen in a browser. Now `deleteTrack` removes a matching entry from
+   * which meant `deleteTracks` had nothing real to remove from and the "track disappeared" flow
+   * could never actually happen in a browser. Now `deleteTracks` removes a matching entry from
    * this array and `listTracks` reads it back, so a real `npm run dev` session can exercise that
    * flow end to end, not just through a test-injected stub.
    * @type {import('./player').PlayerTrack[]}
@@ -217,10 +217,11 @@ export class PlayerWeb extends WebPlugin {
     return { ...this.state }
   }
 
-  async removeQueueItem({ index }) {
-    if (index <= this.state.currentIndex) throw new Error('Only upcoming queue items may be removed')
-    if (index < 0 || index >= this.queue.length) throw new Error('Queue item does not exist')
-    this.queue.splice(index, 1)
+  async removeQueueItems({ indexes }) {
+    if (indexes.some((index) => index <= this.state.currentIndex)) throw new Error('Only upcoming queue items may be removed')
+    if (indexes.some((index) => index < 0 || index >= this.queue.length)) throw new Error('Queue item does not exist')
+    const gone = new Set(indexes)
+    this.queue = this.queue.filter((_, index) => !gone.has(index))
     this.state.queueLength = this.queue.length
     this.emitState()
     return { ...this.state }
@@ -263,18 +264,18 @@ export class PlayerWeb extends WebPlugin {
     return { ...this.state, removed }
   }
 
-  async addToQueue({ uri }) {
-    this.queue.push(uri)
+  async addToQueue({ uris }) {
+    this.queue.push(...uris)
     this.state.queueLength = this.queue.length
     this.emitState()
     return { ...this.state }
   }
 
-  async playNext({ uri }) {
+  async playNext({ uris }) {
     if (!Number.isInteger(this.state.currentIndex) || this.state.currentIndex < 0 || this.state.currentIndex >= this.queue.length) {
       throw new Error('Cannot play next without an existing queue item; start playback or set a queue first')
     }
-    this.queue.splice(this.state.currentIndex + 1, 0, uri)
+    this.queue.splice(this.state.currentIndex + 1, 0, ...uris)
     this.state.queueLength = this.queue.length
     this.emitState()
     return { ...this.state }
@@ -334,7 +335,7 @@ export class PlayerWeb extends WebPlugin {
 
   /**
    * Reads back `this.mockTracks`, so the library UI can be built and styled with `npm run dev`
-   * AND a real `deleteTrack` call on the same instance is visible on the next call (see
+   * AND a real `deleteTracks` call on the same instance is visible on the next call (see
    * `mockTracks`'s own doc comment above). Returns a COPY of the array (`[...this.mockTracks]`,
    * not the array reference itself) so a caller mutating the returned array — e.g. sorting it
    * in place — can never corrupt this instance's backing state; same defensive-copy habit as
@@ -388,19 +389,17 @@ export class PlayerWeb extends WebPlugin {
    * from `TrackMenu.vue`'s own `window.confirm()`, before this method is ever reached.
    *
    * An unmatched uri rejects rather than silently resolving `{ deleted: true }` for a track that
-   * was never removed — matching the real native `deleteTrack`'s own posture for a zero-rows-
+   * was never removed — matching the real native `deleteTracks`'s own posture for a zero-rows-
    * affected delete (see `## T5` in this plan's notepad: `ContentResolver.delete` returning `0`
    * rows is treated as a genuine `call.reject(...)`, never folded into a fabricated success or
    * into the `cancelled` outcome). A silent no-op success here would be the one behaviour that
    * actively contradicts the real contract, so this mock deliberately does not offer it.
    */
-  async deleteTrack({ uri }) {
-    const before = this.mockTracks.length
-    this.mockTracks = this.mockTracks.filter((track) => track.uri !== uri)
-    if (this.mockTracks.length === before) {
-      throw new Error(`No matching row was deleted for uri: ${uri}`)
-    }
-    return { deleted: true }
+  async deleteTracks({ uris }) {
+    const deleted = uris.filter((uri) => this.mockTracks.some((track) => track.uri === uri))
+    if (deleted.length === 0) throw new Error('No matching row was deleted')
+    this.mockTracks = this.mockTracks.filter((track) => !deleted.includes(track.uri))
+    return { deleted, cancelled: false }
   }
 
   async checkAudioPermission() {
@@ -448,26 +447,24 @@ export class PlayerWeb extends WebPlugin {
 
   async addToPlaylist({ id, paths }) {
     const playlist = this.playlists.find((p) => p.id === id)
-    if (!playlist) return
     for (const path of paths) {
-      if (!playlist.paths.includes(path)) playlist.paths.push(path)
+      if (playlist && !playlist.paths.includes(path)) playlist.paths.push(path)
     }
+    return this.listPlaylists()
   }
 
-  async removeFromPlaylist({ id, path }) {
+  async removeFromPlaylist({ id, paths }) {
     const playlist = this.playlists.find((p) => p.id === id)
-    if (!playlist) return
-    playlist.paths = playlist.paths.filter((p) => p !== path)
+    if (playlist) playlist.paths = playlist.paths.filter((path) => !paths.includes(path))
+    return this.listPlaylists()
   }
 
-  async removeFromAllPlaylists({ path }) {
+  async removeFromAllPlaylists({ paths }) {
     for (const playlist of this.playlists) {
-      playlist.paths = playlist.paths.filter((p) => p !== path)
+      playlist.paths = playlist.paths.filter((path) => !paths.includes(path))
     }
-    this.favoritePaths.delete(path)
-    return {
-      playlists: this.playlists.map((p) => ({ id: p.id, name: p.name, count: p.paths.length })),
-    }
+    for (const path of paths) this.favoritePaths.delete(path)
+    return this.listPlaylists()
   }
 
   async reorderPlaylist({ id, paths }) {
@@ -485,10 +482,11 @@ export class PlayerWeb extends WebPlugin {
     return { paths: [...this.favoritePaths] }
   }
 
-  async setFavorite({ path, favorite }) {
-    if (favorite) this.favoritePaths.add(path)
-    else this.favoritePaths.delete(path)
-    return { favorite }
+  async setFavorites({ paths, favorite }) {
+    for (const path of paths) {
+      if (favorite) this.favoritePaths.add(path)
+      else this.favoritePaths.delete(path)
+    }
   }
 
   async setAsRingtone() {

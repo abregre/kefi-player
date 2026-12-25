@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { useI18n } from '../i18n'
 import { useLibrary } from '../composables/useLibrary'
+import { useListMode } from '../composables/useListMode'
 import { formatMs } from '../utils/format'
 
 const props = defineProps({
@@ -9,9 +10,11 @@ const props = defineProps({
   /** True for the track the player is currently sitting on (playing or paused). */
   active: { type: Boolean, default: false },
   playing: { type: Boolean, default: false },
+  selectKey: { type: [Number, String], default: null },
+  editable: { type: Boolean, default: true },
 })
 
-defineEmits(['select', 'options'])
+const emit = defineEmits(['select', 'options'])
 
 const { t } = useI18n()
 const { artwork } = useLibrary()
@@ -25,6 +28,21 @@ const { artwork } = useLibrary()
  * has none) deliberately look the same here.
  */
 const cover = computed(() => artwork.value[props.track.id] ?? null)
+
+const { mode, selecting, selected, toggleSelected } = useListMode()
+const key = computed(() => props.selectKey ?? props.track.id)
+const checked = computed(() => selected.has(key.value))
+const locked = computed(() => !props.editable && mode.value !== null)
+
+function onMain() {
+  if (mode.value === null) emit('select', props.track)
+  else if (selecting.value && props.editable) toggleSelected(key.value, props.track)
+}
+
+function onMenu() {
+  if (mode.value === null) emit('options', props.track)
+  else onMain()
+}
 </script>
 
 <template>
@@ -35,8 +53,8 @@ const cover = computed(() => artwork.value[props.track.id] ?? null)
        sibling button. `data-track-id` moves here (not onto `.row-main`) because this is
        "the row" that `useLazyArtwork`'s observer means to watch — it still spans the
        row's full width, so the intersection it reports is unchanged. -->
-  <div class="row track-row" :class="{ active: props.active }" :data-track-id="props.track.id">
-    <button type="button" class="row-main" @click="$emit('select', props.track)">
+  <div class="row track-row" :class="{ active: props.active, checked, locked }" :data-track-id="props.track.id">
+    <button type="button" class="row-main" :aria-pressed="checked || null" @click="onMain">
       <span class="art" :class="{ 'has-cover': cover }">
         <img v-if="cover" class="art-image" :src="cover" alt="" />
         <span v-else class="art-placeholder" aria-hidden="true">
@@ -67,7 +85,7 @@ const cover = computed(() => artwork.value[props.track.id] ?? null)
       type="button"
       class="row-menu"
       :aria-label="t('trackMenu.open')"
-      @click="$emit('options', props.track)"
+      @click="onMenu"
     >
       <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
         <circle cx="12" cy="5" r="1.7" />
@@ -129,6 +147,62 @@ const cover = computed(() => artwork.value[props.track.id] ?? null)
 .row-menu svg {
   width: 1.4rem;
   height: 1.4rem;
+}
+
+.row.checked {
+  background: var(--accent-soft);
+}
+
+.row.locked {
+  opacity: 0.45;
+}
+
+.row.locked .row-menu {
+  visibility: hidden;
+}
+
+.selecting .row-menu svg,
+.reordering .row-menu svg {
+  display: none;
+}
+
+.selecting .row-menu::before {
+  content: '';
+  grid-area: 1 / 1;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 1.5px solid var(--text-muted);
+  border-radius: 50%;
+}
+
+.selecting .row.checked .row-menu::before {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.selecting .row.checked .row-menu::after {
+  content: '';
+  grid-area: 1 / 1;
+  width: 0.38rem;
+  height: 0.7rem;
+  margin-top: -0.15rem;
+  border: solid var(--on-accent);
+  border-width: 0 2.5px 2.5px 0;
+  rotate: 45deg;
+}
+
+.reordering .row-menu {
+  touch-action: none;
+}
+
+.reordering .row-menu::before {
+  content: '';
+  width: 1.15rem;
+  height: 0.8rem;
+  background:
+    linear-gradient(currentcolor 0 0) top / 100% 2px no-repeat,
+    linear-gradient(currentcolor 0 0) center / 100% 2px no-repeat,
+    linear-gradient(currentcolor 0 0) bottom / 100% 2px no-repeat;
 }
 
 .art {

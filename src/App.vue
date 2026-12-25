@@ -7,13 +7,16 @@ import { onMounted, ref, watch } from 'vue'
 import { useI18n } from './i18n'
 import MiniPlayer from './components/MiniPlayer.vue'
 import TabBar from './components/TabBar.vue'
+import SelectionMenu from './components/SelectionMenu.vue'
 import { usePlayer } from './composables/usePlayer'
+import { useListMode } from './composables/useListMode'
 import router from './router'
 import { Ytdlp } from './plugins/ytdlp'
 import { unlocked } from './composables/useEasterEgg'
 
 const player = usePlayer()
 const { t } = useI18n()
+const { selecting, reordering } = useListMode()
 
 /*
  * T11 skips an unplayable file and moves on; Must Have 13 wants that REPORTED rather
@@ -102,9 +105,12 @@ watch(player.lastError, (value) => {
 
 <template>
   <div class="shell">
-    <main class="content">
-      <RouterView />
-    </main>
+    <div class="stage">
+      <main class="content" :class="{ selecting, reordering }">
+        <RouterView />
+      </main>
+      <SelectionMenu />
+    </div>
     <p v-if="skipNotice" class="skip-notice" role="status">{{ t('error.trackUnavailable') }}</p>
     <MiniPlayer />
     <TabBar />
@@ -140,7 +146,17 @@ watch(player.lastError, (value) => {
   padding-right: var(--safe-right);
 }
 
+.stage {
+  position: relative;
+  min-height: 0;
+}
+
+.content.selecting {
+  padding-bottom: 4.5rem;
+}
+
 .content {
+  height: 100%;
   overflow-y: auto;
   /* Belt to the grid's braces: whatever a future screen does, it can never turn the app
      into a horizontally scrolling surface. Vertical scrolling is unaffected. */

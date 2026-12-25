@@ -1,6 +1,7 @@
-import { computed, readonly, ref } from 'vue'
+import { computed, readonly, ref, shallowRef } from 'vue'
 import { Preferences } from '@capacitor/preferences'
 import { Player } from '../plugins/player'
+import { pathOf } from '../utils/trackPath'
 
 /**
  * @typedef {import('../plugins/player').PlayerTrack} PlayerTrack
@@ -42,19 +43,23 @@ const PREF_HIDE_SHORT = 'kefi.library.hideShortTracks'
 const PREF_MIN_DURATION = 'kefi.library.minDurationSec'
 const PREF_SORT_BY = 'kefi.library.sortBy'
 const PREF_SORT_ORDER = 'kefi.library.sortOrder'
+const PREF_CUSTOM_ORDER = 'kefi.library.customOrder'
 
 const hideShortTracks = ref(true)
 const minDurationSec = ref(60)
 const sortBy = ref('title')
 const sortOrder = ref('asc')
+const customOrder = shallowRef([])
+const customRank = computed(() => new Map(customOrder.value.map((path, index) => [path, index])))
 
 async function loadPreferences() {
   try {
-    const [hideRes, minDurRes, sortRes, orderRes] = await Promise.all([
+    const [hideRes, minDurRes, sortRes, orderRes, customRes] = await Promise.all([
       Preferences.get({ key: PREF_HIDE_SHORT }),
       Preferences.get({ key: PREF_MIN_DURATION }),
       Preferences.get({ key: PREF_SORT_BY }),
       Preferences.get({ key: PREF_SORT_ORDER }),
+      Preferences.get({ key: PREF_CUSTOM_ORDER }),
     ])
     if (hideRes.value !== null) {
       hideShortTracks.value = hideRes.value === '1'
@@ -65,6 +70,7 @@ async function loadPreferences() {
       const parsed = parseInt(minDurRes.value, 10)
       if (!isNaN(parsed) && parsed > 0) minDurationSec.value = parsed
     }
+    if (customRes.value) customOrder.value = JSON.parse(customRes.value)
     if (sortRes.value) sortBy.value = sortRes.value
     if (orderRes.value) sortOrder.value = orderRes.value
   } catch {}
@@ -92,6 +98,32 @@ async function setSorting(by, order) {
     await Preferences.set({ key: PREF_SORT_BY, value: by })
     if (order) await Preferences.set({ key: PREF_SORT_ORDER, value: order })
   } catch {}
+}
+
+async function saveCustomOrder(paths) {
+  customOrder.value = paths
+  try {
+    await Preferences.set({ key: PREF_CUSTOM_ORDER, value: JSON.stringify(paths) })
+  } catch {}
+}
+
+function startCustomSort() {
+  const isNew = customOrder.value.length === 0
+  if (isNew) void saveCustomOrder(sortedTracks.value.map(pathOf))
+  void setSorting('custom', 'asc')
+  return isNew
+}
+
+function moveInCustomOrder(track, target, after) {
+  const rank = customRank.value
+  const unranked = tracks.value
+    .filter((item) => !rank.has(pathOf(item)))
+    .sort((a, b) => collator.compare(a.title, b.title))
+    .map(pathOf)
+  const moved = pathOf(track)
+  const order = [...customOrder.value, ...unranked].filter((path) => path !== moved)
+  order.splice(order.indexOf(pathOf(target)) + (after ? 1 : 0), 0, moved)
+  return saveCustomOrder(order)
 }
 
 let loadPromise = null
@@ -204,6 +236,13 @@ const sortedTracks = computed(() => {
   const by = sortBy.value
   const order = sortOrder.value
   const multiplier = order === 'desc' ? -1 : 1
+
+  if (by === 'custom') {
+    const rank = customRank.value
+    const ranked = list.map((track) => ({ track, at: rank.get(pathOf(track)) ?? Infinity }))
+    ranked.sort((a, b) => (a.at === b.at ? collator.compare(a.track.title, b.track.title) : a.at - b.at))
+    return ranked.map((entry) => entry.track)
+  }
 
   return list.sort((a, b) => {
     if (by === 'dateAdded') {
@@ -361,6 +400,8 @@ export function useLibrary() {
     sortBy: readonly(sortBy),
     sortOrder: readonly(sortOrder),
     setSorting,
+    startCustomSort,
+    moveInCustomOrder,
     load,
     /** Re-queries MediaStore even if a previous load succeeded (pull-to-refresh, T19). */
     reload: () => load({ force: true }),

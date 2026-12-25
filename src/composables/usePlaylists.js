@@ -1,6 +1,7 @@
 import { computed, readonly, ref } from 'vue'
 import { Player } from '../plugins/player'
 import { useLibrary } from './useLibrary'
+import { pathOf } from '../utils/trackPath'
 
 /**
  * @typedef {import('../plugins/player').PlayerTrack} PlayerTrack
@@ -48,22 +49,6 @@ function messageOf(err) {
   if (err instanceof Error) return err.message
   if (typeof err === 'string') return err
   return 'Something went wrong'
-}
-
-/**
- * THE single place `folder + '/' + displayName` is computed. Every other file (the
- * options menu, the playlist detail screen, drag-to-reorder) must import this rather than
- * re-deriving the join: a second derivation that disagreed by one slash would silently
- * orphan every favourite and playlist entry it touched, since the native side keys
- * membership off the exact string.
- *
- * `folder` is `''` when MediaStore reports no path (see the `PlayerTrack` typedef in
- * `player.js`) — in that case the result is just `displayName`, with no leading slash.
- * @param {PlayerTrack} track
- * @returns {string}
- */
-function pathOf(track) {
-  return track.folder === '' ? track.displayName : track.folder + '/' + track.displayName
 }
 
 /**
@@ -199,16 +184,9 @@ async function deletePlaylist(id) {
  * @param {PlayerTrack[]} tracks
  */
 async function addToPlaylist(id, tracks) {
-  const paths = tracks.map(pathOf)
   try {
-    await Player.addToPlaylist({ id, paths })
-    // The native side is idempotent per path (a path already in the playlist is not
-    // appended twice), but this optimistic bump assumes the common case of adding tracks
-    // not already present. A wrong count self-heals the next time the detail screen
-    // reloads that playlist's paths.
-    playlists.value = playlists.value.map((playlist) =>
-      playlist.id === id ? { ...playlist, count: playlist.count + paths.length } : playlist,
-    )
+    const { playlists: updated } = await Player.addToPlaylist({ id, paths: tracks.map(pathOf) })
+    playlists.value = updated
     errorMessage.value = ''
   } catch (err) {
     errorMessage.value = messageOf(err)
@@ -217,15 +195,12 @@ async function addToPlaylist(id, tracks) {
 
 /**
  * @param {number} id
- * @param {PlayerTrack} track
+ * @param {PlayerTrack[]} tracks
  */
-async function removeFromPlaylist(id, track) {
-  const path = pathOf(track)
+async function removeFromPlaylist(id, tracks) {
   try {
-    await Player.removeFromPlaylist({ id, path })
-    playlists.value = playlists.value.map((playlist) =>
-      playlist.id === id ? { ...playlist, count: Math.max(0, playlist.count - 1) } : playlist,
-    )
+    const { playlists: updated } = await Player.removeFromPlaylist({ id, paths: tracks.map(pathOf) })
+    playlists.value = updated
     errorMessage.value = ''
   } catch (err) {
     errorMessage.value = messageOf(err)
@@ -273,18 +248,6 @@ function isFavorite(track) {
   return favoritePaths.value.has(pathOf(track))
 }
 
-/**
- * Called after a track is deleted from device storage. Removes `path` from every
- * user playlist and from favourites in one native round trip, then patches the
- * module-level `playlists` and `favoritePaths` refs in place so every consumer
- * (playlist list counts, the track menu's favourite icon) is instantly consistent.
- *
- * Errors are swallowed into `errorMessage` exactly like the other mutating functions
- * here — a failed cleanup is not an error the user can act on (the file is already
- * gone), and the worst case is a stale count that corrects itself on the next
- * `initializePlaylists()` call (e.g. the next app launch).
- * @param {string} path
- */
 async function cleanMissingFromPlaylist(id, paths) {
   try {
     await Player.reorderPlaylist({ id, paths })
@@ -297,35 +260,59 @@ async function cleanMissingFromPlaylist(id, paths) {
   }
 }
 
-async function removeTrackPath(path) {
+/**
+ * Deletes the files and then, for the ones that are really gone, removes their paths from
+ * every user playlist and from favourites in one native round trip, patching the
+ * module-level `playlists` and `favoritePaths` refs so every consumer is instantly
+ * consistent.
+ *
+ * A failed clean-up is swallowed into `errorMessage` like the other mutating functions here —
+ * the file is already gone, and the worst case is a stale count that corrects itself on the
+ * next `initializePlaylists()` call. A failed DELETE does throw: the caller has to say so.
+ * @param {PlayerTrack[]} tracks
+ * @returns {Promise<{ deleted: number, cancelled: boolean }>}
+ */
+async function deleteFromDevice(tracks) {
+  const { deleted, cancelled } = await Player.deleteTracks({ uris: tracks.map((track) => track.uri) })
+  if (deleted.length > 0) {
+    const gone = new Set(deleted)
+    const paths = tracks.filter((track) => gone.has(track.uri)).map(pathOf)
+    library.reload()
+    try {
+      const { playlists: updated } = await Player.removeFromAllPlaylists({ paths })
+      playlists.value = updated
+      for (const path of paths) favoritePaths.value.delete(path)
+      errorMessage.value = ''
+    } catch (err) {
+      errorMessage.value = messageOf(err)
+    }
+  }
+  return { deleted: deleted.length, cancelled }
+}
+
+/**
+ * Mutates `favoritePaths.value` in place on success — see the reactivity note on the ref's
+ * declaration above for why that is enough to update every consumer.
+ * @param {PlayerTrack[]} tracks
+ * @param {boolean} favorite
+ */
+async function setFavorites(tracks, favorite) {
+  const paths = tracks.map(pathOf)
   try {
-    const { playlists: updated } = await Player.removeFromAllPlaylists({ path })
-    playlists.value = updated
-    favoritePaths.value.delete(path)
+    await Player.setFavorites({ paths, favorite })
+    for (const path of paths) {
+      if (favorite) favoritePaths.value.add(path)
+      else favoritePaths.value.delete(path)
+    }
     errorMessage.value = ''
   } catch (err) {
     errorMessage.value = messageOf(err)
   }
 }
 
-/**
- * Sets (not toggles server-side, per `setFavorite`'s own contract) the opposite of the
- * track's current favourite state. Mutates `favoritePaths.value` in place on success —
- * see the reactivity note on the ref's declaration above for why that is enough to update
- * every consumer.
- * @param {PlayerTrack} track
- */
+/** @param {PlayerTrack} track */
 async function toggleFavorite(track) {
-  const path = pathOf(track)
-  const next = !favoritePaths.value.has(path)
-  try {
-    const { favorite } = await Player.setFavorite({ path, favorite: next })
-    if (favorite) favoritePaths.value.add(path)
-    else favoritePaths.value.delete(path)
-    errorMessage.value = ''
-  } catch (err) {
-    errorMessage.value = messageOf(err)
-  }
+  await setFavorites([track], !isFavorite(track))
 }
 
 export function usePlaylists() {
@@ -345,9 +332,10 @@ export function usePlaylists() {
     reorderPlaylist,
     reorderPlaylistPaths,
     cleanMissingFromPlaylist,
+    setFavorites,
     toggleFavorite,
     isFavorite,
-    removeTrackPath,
+    deleteFromDevice,
     pathOf,
   }
 }

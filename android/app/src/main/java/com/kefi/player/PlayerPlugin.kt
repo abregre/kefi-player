@@ -29,6 +29,7 @@ import com.getcapacitor.annotation.PermissionCallback
 import com.kefi.player.library.FavoriteTrack
 import com.kefi.player.library.LibraryDatabase
 import com.kefi.player.library.Playlist
+import com.kefi.player.library.PlaylistWithCount
 import kotlin.coroutines.resume
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -467,32 +468,24 @@ class PlayerPlugin : Plugin() {
     }
 
     @PluginMethod
-    fun removeQueueItem(call: PluginCall) {
-        val index = call.getInt("index")
-        if (index == null) {
-            call.reject("An index is required")
+    fun removeQueueItems(call: PluginCall) {
+        val array = call.getArray("indexes")
+        if (array == null || array.length() == 0) {
+            call.reject("A non-empty indexes array is required")
             return
         }
         App.scope.launch {
             try {
-                val currentIndex = if (CastController.isActive) {
-                    CastController.snapshot().currentIndex
-                } else {
-                    PlayerController.snapshot().currentIndex
-                }
-                if (index <= currentIndex) {
-                    call.reject("Only upcoming queue items may be removed")
-                    return@launch
-                }
+                val indexes = (0 until array.length()).map { array.getInt(it) }
                 val snapshot = if (CastController.isActive) {
-                    CastController.removeQueueItem(index)
+                    CastController.removeQueueItems(indexes)
                 } else {
-                    PlayerController.removeQueueItem(index)
+                    PlayerController.removeQueueItems(indexes)
                     PlayerController.snapshot()
                 }
                 call.resolve(snapshot.toJSObject())
             } catch (t: Throwable) {
-                call.rejectWith("Could not remove queue item: ${t.message}", t)
+                call.rejectWith("Could not remove queue items: ${t.message}", t)
             }
         }
     }
@@ -560,29 +553,25 @@ class PlayerPlugin : Plugin() {
     }
 
     @PluginMethod
-    fun addToQueue(call: PluginCall) = addQueueItem(call, playNext = false)
+    fun addToQueue(call: PluginCall) = addQueueItems(call, playNext = false)
 
     @PluginMethod
-    fun playNext(call: PluginCall) = addQueueItem(call, playNext = true)
+    fun playNext(call: PluginCall) = addQueueItems(call, playNext = true)
 
-    private fun addQueueItem(call: PluginCall, playNext: Boolean) {
-        val uri = call.getString("uri")
-        if (uri.isNullOrBlank()) {
-            call.reject("A uri is required")
-            return
-        }
+    private fun addQueueItems(call: PluginCall, playNext: Boolean) {
+        val uris = call.requiredUris() ?: return
         App.scope.launch {
             try {
-                val item = TrackSource.mediaItemsFor(context, listOf(uri)).first()
+                val items = TrackSource.mediaItemsFor(context, uris)
                 val snapshot = if (CastController.isActive) {
-                    if (playNext) CastController.playNext(item) else CastController.addToQueue(item)
+                    if (playNext) CastController.playNext(items) else CastController.addToQueue(items)
                 } else {
-                    if (playNext) PlayerController.playNext(item) else PlayerController.addToQueue(item)
+                    if (playNext) PlayerController.playNext(items) else PlayerController.addToQueue(items)
                     PlayerController.snapshot()
                 }
                 call.resolve(snapshot.toJSObject())
             } catch (t: Throwable) {
-                call.rejectWith("Could not add queue item: ${t.message}", t)
+                call.rejectWith("Could not add queue items: ${t.message}", t)
             }
         }
     }
@@ -799,7 +788,7 @@ class PlayerPlugin : Plugin() {
     }
 
     /**
-     * Deletes the file at [uri] from the device. Three genuinely different native paths by
+     * Deletes the files at `uris` from the device. Three genuinely different native paths by
      * `Build.VERSION.SDK_INT`, because scoped storage's write/delete permission model changed
      * twice across this app's `minSdk 24`..`targetSdk 36` range — there is no single call that
      * behaves correctly everywhere:
@@ -825,90 +814,72 @@ class PlayerPlugin : Plugin() {
      *   the system just removed at worst. This is why only the `== Q` branch retries and this
      *   one does not.
      *
-     * Three genuinely distinct outcomes cross the bridge, mirroring `onSetAsRingtone`'s existing
-     * three-way rigor (`TrackMenu.vue:143-169`) rather than a naive try/catch: `{ deleted: true }`
-     * for a real deletion, `{ deleted: false, reason: "cancelled" }` for a user declining the
-     * system dialog (an expected, normal outcome — never a rejection), and a genuine `reject`
-     * only for something actually wrong (a bad uri, an I/O error, a row that was already gone).
+     * Resolves `{ deleted: string[], cancelled: boolean }`: the uris that are really gone, and
+     * whether the user declined a system dialog (an expected, normal outcome — never a
+     * rejection). A list is one system dialog per [MAX_DELETE_REQUEST] items on `>= R`. Rejects
+     * only when nothing was deleted and nobody cancelled (a bad uri, an I/O error, a row that
+     * was already gone).
      */
     @PluginMethod
-    fun deleteTrack(call: PluginCall) {
-        val uriString = call.getString("uri")
-        if (uriString.isNullOrBlank()) {
-            call.reject("A uri is required")
-            return
-        }
+    fun deleteTracks(call: PluginCall) {
+        val uris = call.requiredUris() ?: return
 
         App.scope.launch {
+            val deleted = mutableListOf<String>()
+            var cancelled = false
+            var failure: Throwable? = null
             try {
-                val uri = Uri.parse(uriString)
                 val resolver = context.contentResolver
-
-                when {
-                    Build.VERSION.SDK_INT < Build.VERSION_CODES.Q -> {
-                        resolveDeleteRowCount(call, resolver.delete(uri, null, null))
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    for (chunk in uris.chunked(MAX_DELETE_REQUEST)) {
+                        val request = MediaStore.createDeleteRequest(resolver, chunk.map(Uri::parse))
+                        if (!awaitIntentSenderApproval(request.intentSender)) {
+                            cancelled = true
+                            break
+                        }
+                        // See this method's KDoc: createDeleteRequest's own documented
+                        // contract guarantees the system already performed the delete by
+                        // the time it is approved. No delete() call here.
+                        deleted += chunk
                     }
-
-                    Build.VERSION.SDK_INT == Build.VERSION_CODES.Q -> {
-                        try {
-                            resolveDeleteRowCount(call, resolver.delete(uri, null, null))
-                        } catch (e: RecoverableSecurityException) {
-                            // The exception's PendingIntent only obtains PERMISSION when
-                            // approved — the delete() call above did not succeed, so it must be
-                            // retried, unlike the >= R branch below where the system performs
-                            // the deletion itself.
-                            val approved = awaitIntentSenderApproval(
-                                e.userAction.actionIntent.intentSender,
-                            )
-                            if (approved) {
-                                resolveDeleteRowCount(call, resolver.delete(uri, null, null))
-                            } else {
-                                call.resolve(cancelledDeleteResult())
+                } else {
+                    for (uriString in uris) {
+                        val uri = Uri.parse(uriString)
+                        val rows = if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q) {
+                            try {
+                                resolver.delete(uri, null, null)
+                            } catch (e: RecoverableSecurityException) {
+                                // The exception's PendingIntent only obtains PERMISSION when
+                                // approved — the delete() call above did not succeed, so it must be
+                                // retried, unlike the >= R branch above where the system performs
+                                // the deletion itself.
+                                if (!awaitIntentSenderApproval(e.userAction.actionIntent.intentSender)) {
+                                    cancelled = true
+                                    break
+                                }
+                                resolver.delete(uri, null, null)
                             }
-                        }
-                    }
-
-                    else -> {
-                        val pendingIntent = MediaStore.createDeleteRequest(resolver, listOf(uri))
-                        val approved = awaitIntentSenderApproval(pendingIntent.intentSender)
-                        if (approved) {
-                            // See this method's KDoc: createDeleteRequest's own documented
-                            // contract guarantees the system already performed the delete by
-                            // the time `approved` is true. No delete() call here.
-                            call.resolve(JSObject().put("deleted", true))
                         } else {
-                            call.resolve(cancelledDeleteResult())
+                            resolver.delete(uri, null, null)
                         }
+                        if (rows > 0) deleted += uriString
                     }
                 }
             } catch (t: Throwable) {
-                call.rejectWith("Could not delete track: ${t.message}", t)
+                failure = t
             }
+            if (deleted.isEmpty() && !cancelled) {
+                val cause = failure ?: IllegalStateException("No matching row was deleted")
+                call.rejectWith("Could not delete tracks: ${cause.message}", cause)
+                return@launch
+            }
+            call.resolve(JSObject().put("deleted", JSArray(deleted)).put("cancelled", cancelled))
         }
     }
-
-    /**
-     * Shared by the `< Q` branch and the `== Q` retry-after-approval branch above: both end in
-     * exactly the same plain `ContentResolver.delete` call and must judge its result the same
-     * way. A `0` row count is treated as a genuine failure (reject), not a silent success — it
-     * means the row didn't exist or couldn't be deleted, which the caller needs to know, not a
-     * false "deleted" outcome.
-     */
-    private fun resolveDeleteRowCount(call: PluginCall, rowsDeleted: Int) {
-        if (rowsDeleted > 0) {
-            call.resolve(JSObject().put("deleted", true))
-        } else {
-            call.reject("No matching row was deleted")
-        }
-    }
-
-    /** The shared `{ deleted: false, reason: "cancelled" }` shape for a declined system dialog. */
-    private fun cancelledDeleteResult(): JSObject =
-        JSObject().put("deleted", false).put("reason", "cancelled")
 
     /**
      * Bridges [MainActivity.launchIntentSenderForResult]'s callback-based result (T4) into a
-     * suspend function this coroutine can `await` on. `deleteTrack` runs inside
+     * suspend function this coroutine can `await` on. `deleteTracks` runs inside
      * `App.scope.launch`, a coroutine, but T4's mechanism is a plain Java callback interface
      * (`MainActivity.IntentSenderResultCallback`) fired later, from a completely different call
      * stack (AndroidX's `ActivityResultRegistry`, once the user responds to the system dialog) —
@@ -1017,7 +988,7 @@ class PlayerPlugin : Plugin() {
                 // appendToPlaylist (LibraryDao) already owns "no duplicate path per playlist" —
                 // idempotent per path, enforced by a UNIQUE index. No second dedupe layer here.
                 libraryDao().appendToPlaylist(id, paths)
-                call.resolve()
+                call.resolve(playlistsResult(libraryDao().listPlaylistsWithCounts()))
             } catch (t: Throwable) {
                 call.rejectWith("Could not add to playlist: ${t.message}", t)
             }
@@ -1027,16 +998,11 @@ class PlayerPlugin : Plugin() {
     @PluginMethod
     fun removeFromPlaylist(call: PluginCall) {
         val id = call.requiredId() ?: return
-        val path = call.getString("path")
-        if (path.isNullOrBlank()) {
-            call.reject("A non-blank path is required")
-            return
-        }
+        val paths = call.requiredPaths() ?: return
 
         App.scope.launch {
             try {
-                libraryDao().deleteItem(id, path)
-                call.resolve()
+                call.resolve(playlistsResult(libraryDao().deleteItems(id, paths)))
             } catch (t: Throwable) {
                 call.rejectWith("Could not remove from playlist: ${t.message}", t)
             }
@@ -1044,42 +1010,39 @@ class PlayerPlugin : Plugin() {
     }
 
     /**
-     * Removes [path] from every playlist and from favourites in one atomic transaction, then
+     * Removes `paths` from every playlist and from favourites in one atomic transaction, then
      * resolves with `{ playlists: [...] }` — the same shape [listPlaylists] returns — so the JS
      * side can patch its module-level state without a second bridge round trip.
      *
-     * Called by the JS [usePlaylists.removeTrackPath] immediately after [deleteTrack] confirms
+     * Called by the JS [usePlaylists.deleteFromDevice] immediately after [deleteTracks] confirms
      * the file was actually removed from device storage. Without this, playlist counts and the
      * in-memory favourite set stay stale until the user manually removes each entry, and the
      * playlist detail screen shows a permanent "1 missing" banner that cannot be dismissed.
      */
     @PluginMethod
     fun removeFromAllPlaylists(call: PluginCall) {
-        val path = call.getString("path")
-        if (path.isNullOrBlank()) {
-            call.reject("A non-blank path is required")
-            return
-        }
+        val paths = call.requiredPaths() ?: return
 
         App.scope.launch {
             try {
-                val dao = libraryDao()
-                val updatedPlaylists = dao.removePathEverywhere(path)
-                val arr = JSArray()
-                for (p in updatedPlaylists) {
-                    val obj = JSObject()
-                    obj.put("id", p.id)
-                    obj.put("name", p.name)
-                    obj.put("count", p.count)
-                    arr.put(obj)
-                }
-                val result = JSObject()
-                result.put("playlists", arr)
-                call.resolve(result)
+                call.resolve(playlistsResult(libraryDao().removePathsEverywhere(paths)))
             } catch (t: Throwable) {
-                call.rejectWith("Could not remove path from all playlists: ${t.message}", t)
+                call.rejectWith("Could not remove paths from all playlists: ${t.message}", t)
             }
         }
+    }
+
+    private fun playlistsResult(playlists: List<PlaylistWithCount>): JSObject {
+        val array = JSArray()
+        for (playlist in playlists) {
+            array.put(
+                JSObject()
+                    .put("id", playlist.id)
+                    .put("name", playlist.name)
+                    .put("count", playlist.count),
+            )
+        }
+        return JSObject().put("playlists", array)
     }
 
     /**
@@ -1134,12 +1097,8 @@ class PlayerPlugin : Plugin() {
     }
 
     @PluginMethod
-    fun setFavorite(call: PluginCall) {
-        val path = call.getString("path")
-        if (path.isNullOrBlank()) {
-            call.reject("A non-blank path is required")
-            return
-        }
+    fun setFavorites(call: PluginCall) {
+        val paths = call.requiredPaths() ?: return
         val favorite = call.getBoolean("favorite")
         if (favorite == null) {
             call.reject("A favorite boolean is required")
@@ -1149,15 +1108,14 @@ class PlayerPlugin : Plugin() {
         App.scope.launch {
             try {
                 if (favorite) {
-                    libraryDao().insertFavorite(
-                        FavoriteTrack(path = path, addedAt = System.currentTimeMillis()),
-                    )
+                    val now = System.currentTimeMillis()
+                    libraryDao().insertFavorites(paths.map { FavoriteTrack(path = it, addedAt = now) })
                 } else {
-                    libraryDao().deleteFavorite(path)
+                    libraryDao().deleteFavorites(paths)
                 }
-                call.resolve(JSObject().put("favorite", favorite))
+                call.resolve()
             } catch (t: Throwable) {
-                call.rejectWith("Could not set favorite: ${t.message}", t)
+                call.rejectWith("Could not set favorites: ${t.message}", t)
             }
         }
     }
@@ -1455,6 +1413,7 @@ class PlayerPlugin : Plugin() {
     }
 
     companion object {
+        private const val MAX_DELETE_REQUEST = 500
         fun setShareTargetEnabled(context: Context, enabled: Boolean) {
             // The class name here is the gradle `namespace`, not the applicationId. They
             // happen to be the same string today, but they are different settings, and
@@ -1549,6 +1508,15 @@ class PlayerPlugin : Plugin() {
             return null
         }
         return array.toStringList()
+    }
+
+    private fun PluginCall.requiredUris(): List<String>? {
+        val uris = getArray("uris")?.toStringList().orEmpty().filter { it.isNotBlank() }
+        if (uris.isEmpty()) {
+            reject("A non-empty uris array is required")
+            return null
+        }
+        return uris
     }
 
     /**

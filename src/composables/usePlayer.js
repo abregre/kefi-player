@@ -254,9 +254,9 @@ export function usePlayer() {
     }
   }
 
-  async function removeQueueItem(index) {
+  async function removeQueueItems(indexes) {
     try {
-      applySnapshot(await Player.removeQueueItem({ index }))
+      applySnapshot(await Player.removeQueueItems({ indexes }))
       return true
     } catch (err) {
       stateError.value = errorMessage(err)
@@ -302,14 +302,14 @@ export function usePlayer() {
     }
   }
 
-  async function addToQueue(track) {
-    if (!track?.uri) return false
+  async function addToQueue(tracks) {
+    const uris = tracks.map((track) => track.uri)
     if (queueLength.value === 0) {
-      await setQueue({ uris: [track.uri] })
+      await setQueue({ uris })
       return !stateError.value
     }
     try {
-      applySnapshot(await Player.addToQueue({ uri: track.uri }))
+      applySnapshot(await Player.addToQueue({ uris }))
       return true
     } catch (err) {
       stateError.value = errorMessage(err)
@@ -317,14 +317,14 @@ export function usePlayer() {
     }
   }
 
-  async function playNext(track) {
-    if (!track?.uri) return false
+  async function playNext(tracks) {
+    const uris = tracks.map((track) => track.uri)
     if (queueLength.value === 0) {
-      await setQueue({ uris: [track.uri] })
+      await setQueue({ uris })
       return !stateError.value
     }
     try {
-      applySnapshot(await Player.playNext({ uri: track.uri }))
+      applySnapshot(await Player.playNext({ uris }))
       return true
     } catch (err) {
       stateError.value = errorMessage(err)
@@ -408,7 +408,7 @@ export function usePlayer() {
     setQueue,
     getQueue,
     moveQueueItem,
-    removeQueueItem,
+    removeQueueItems,
     jumpToQueueIndex,
     clearQueue,
     clearPlayedQueueItems,

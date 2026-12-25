@@ -2,7 +2,6 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from '../i18n'
 import { usePlaylists } from '../composables/usePlaylists'
-import { useLibrary } from '../composables/useLibrary'
 import { useTrackMenu } from '../composables/useTrackMenu'
 import { usePlayer } from '../composables/usePlayer'
 import { useCast } from '../composables/useCast'
@@ -57,8 +56,7 @@ const {
   createPlaylist,
   addToPlaylist,
   removeFromPlaylist,
-  removeTrackPath,
-  pathOf,
+  deleteFromDevice,
   errorMessage: playlistError,
 } = usePlaylists()
 const { activeTrack, queueIndex, playlistId, closeTrackMenu } = useTrackMenu()
@@ -191,7 +189,7 @@ function openConfirmDeleteStep() {
  * that styled step by the time this runs, so there is no `window.confirm()` gate at the top
  * of this function any more.
  *
- * `Player.deleteTrack` itself still shows its OWN, second, OS-owned confirmation dialog
+ * `Player.deleteTracks` itself still shows its OWN, second, OS-owned confirmation dialog
  * (Must NOT Have 7) before anything is actually removed, so this can resolve one of three
  * ways, handled with the same rigor as `onSetAsRingtone` above: a real deletion, a user
  * decline of that OS dialog (not an error — nothing changed, so no reload), or a genuine
@@ -202,18 +200,9 @@ async function onDeleteFromDevice() {
   busy.value = true
   notice.value = null
   try {
-    const trackToDelete = activeTrack.value
-    const pathToDelete = pathOf(trackToDelete)
-    const { deleted, reason } = await Player.deleteTrack({ uri: trackToDelete.uri })
-    if (deleted) {
-      useLibrary().reload()
-      await removeTrackPath(pathToDelete)
-      closeTrackMenu()
-    } else if (reason === 'cancelled') {
-      // The user backed out of THAT second, OS-owned dialog — nothing on disk changed,
-      // so unlike the branch above, no reload() call, and this is not an error.
-      notice.value = { kind: 'info', text: t('trackMenu.deleteCancelled') }
-    }
+    const { deleted, cancelled } = await deleteFromDevice([activeTrack.value])
+    if (deleted) closeTrackMenu()
+    else if (cancelled) notice.value = { kind: 'info', text: t('trackMenu.deleteCancelled') }
   } catch {
     // A real failure. Reuses the same generic `actionFailed` string onSetAsRingtone's own
     // catch block already uses for its equivalent case, rather than a second near-identical
@@ -364,7 +353,7 @@ async function onQueueAction(action) {
   busy.value = true
   notice.value = null
   try {
-    if (await player[action](activeTrack.value)) close()
+    if (await player[action]([activeTrack.value])) close()
     else notice.value = { kind: 'error', text: t('trackMenu.actionFailed') }
   } catch {
     notice.value = { kind: 'error', text: t('trackMenu.actionFailed') }
@@ -378,7 +367,7 @@ async function onRemoveFromQueue() {
   busy.value = true
   notice.value = null
   try {
-    if (await player.removeQueueItem(queueIndex.value)) close()
+    if (await player.removeQueueItems([queueIndex.value])) close()
     else notice.value = { kind: 'error', text: t('trackMenu.actionFailed') }
   } finally {
     busy.value = false
@@ -390,7 +379,7 @@ async function onRemoveFromPlaylist() {
   busy.value = true
   notice.value = null
   try {
-    await removeFromPlaylist(playlistId.value, activeTrack.value)
+    await removeFromPlaylist(playlistId.value, [activeTrack.value])
     if (playlistError.value) notice.value = { kind: 'error', text: t('trackMenu.actionFailed') }
     else close()
   } finally {

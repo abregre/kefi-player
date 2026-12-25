@@ -523,10 +523,10 @@ object CastController {
         snap
     }
 
-    suspend fun removeQueueItem(index: Int): PlayerController.Snapshot = stateMutex.withLock {
-        check(index > currentIndex) { "Only upcoming queue items may be removed" }
-        check(index in queue.indices) { "Queue item does not exist" }
-        queue.removeAt(index)
+    suspend fun removeQueueItems(indexes: List<Int>): PlayerController.Snapshot = stateMutex.withLock {
+        check(indexes.all { it > currentIndex }) { "Only upcoming queue items may be removed" }
+        check(indexes.all { it in queue.indices }) { "Queue item does not exist" }
+        for (index in indexes.distinct().sortedDescending()) queue.removeAt(index)
         shuffleVisited.clear()
         val snap = snapshotLocked()
         onPlayerState?.invoke(snap)
@@ -575,18 +575,18 @@ object CastController {
             snapshotLocked()
         }
 
-    suspend fun addToQueue(item: MediaItem): PlayerController.Snapshot = stateMutex.withLock {
-        queue.add(item)
+    suspend fun addToQueue(items: List<MediaItem>): PlayerController.Snapshot = stateMutex.withLock {
+        queue.addAll(items)
         val snap = snapshotLocked()
         onPlayerState?.invoke(snap)
         snap
     }
 
-    suspend fun playNext(item: MediaItem): PlayerController.Snapshot = stateMutex.withLock {
+    suspend fun playNext(items: List<MediaItem>): PlayerController.Snapshot = stateMutex.withLock {
         check(currentIndex in queue.indices) {
             "Cannot play next without an existing queue item; start playback or set a queue first"
         }
-        queue.add(currentIndex + 1, item)
+        queue.addAll(currentIndex + 1, items)
         shuffleVisited.clear()
         val snap = snapshotLocked()
         onPlayerState?.invoke(snap)

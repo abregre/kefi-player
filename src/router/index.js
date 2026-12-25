@@ -11,6 +11,7 @@ import VolumeBoosterView from '../views/VolumeBoosterView.vue'
 import { unlocked } from '../composables/useEasterEgg'
 import { usePlaylists } from '../composables/usePlaylists'
 import { useTrackMenu } from '../composables/useTrackMenu'
+import { useListMode } from '../composables/useListMode'
 import { sortSheetOpen } from '../views/LibraryView.vue'
 
 // `usePlaylists()` is a plain function (no lifecycle hooks), so calling it here — outside
@@ -21,6 +22,7 @@ const { playlists } = usePlaylists()
 // has no lifecycle hooks either, so this is a live view of the SAME shared sheet state every
 // `TrackRow`'s options button opens, not a private copy.
 const { isOpen: trackMenuOpen, closeTrackMenu } = useTrackMenu()
+const { mode: listMode, sheetOpen: selectionSheetOpen, exitListMode } = useListMode()
 
 /**
  * Hash history, not web history: Capacitor serves the bundle from a local origin
@@ -36,7 +38,11 @@ export const router = createRouter({
     { path: '/now-playing', name: 'nowPlaying', component: NowPlayingView },
     { path: '/queue', name: 'queue', component: QueueView },
     { path: '/playlist/:id', name: 'playlist', component: PlaylistView },
-    { path: '/settings', name: 'settings', component: SettingsView },
+    {
+      path: '/settings/:section(playback|sound|library|display|home-assistant|language|about)?',
+      name: 'settings',
+      component: SettingsView,
+    },
     { path: '/settings/equalizer', name: 'equalizer', component: EqualizerView },
     { path: '/settings/volume-booster', name: 'volumeBooster', component: VolumeBoosterView },
     // Guarded below: unlocked users only. Locked users are redirected to /library.
@@ -75,6 +81,14 @@ export function wireHardwareBack() {
       sortSheetOpen.value = false
       return
     }
+    if (selectionSheetOpen.value) {
+      selectionSheetOpen.value = false
+      return
+    }
+    if (listMode.value !== null) {
+      exitListMode()
+      return
+    }
     if (router.currentRoute.value.path === '/library') {
       CapacitorApp.exitApp()
       return
@@ -106,5 +120,7 @@ router.beforeEach((to) => {
     }
   }
 })
+
+router.afterEach(exitListMode)
 
 export default router

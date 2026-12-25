@@ -33,10 +33,13 @@ import { useLazyArtwork } from '../composables/useLazyArtwork'
 import TrackRow from '../components/TrackRow.vue'
 import AlbumGrid from '../components/AlbumGrid.vue'
 import ArtistList from '../components/ArtistList.vue'
-import FolderList, { expandFolder } from '../components/FolderList.vue'
+import FolderList, { expandFolder, expanded } from '../components/FolderList.vue'
 import PlaylistList from '../components/PlaylistList.vue'
 import TrackMenu from '../components/TrackMenu.vue'
 import { useHorizontalSwipe } from '../composables/useHorizontalSwipe'
+import { useListMode } from '../composables/useListMode'
+import { useLongPress } from '../composables/useLongPress'
+import { useDragReorder } from '../composables/useDragReorder'
 
 const { t } = useI18n()
 const {
@@ -55,6 +58,8 @@ const {
   sortBy,
   sortOrder,
   setSorting,
+  startCustomSort,
+  moveInCustomOrder,
 } = useLibrary()
 const player = usePlayer()
 // Only `playlists` (the list-of-lists count for the header) is needed here — the tab body
@@ -62,6 +67,7 @@ const player = usePlayer()
 // PlaylistList.vue, per that composable's own "every component shares one instance" design.
 const { playlists } = usePlaylists()
 const { openTrackMenu } = useTrackMenu()
+const { mode, selecting, reordering, startSelect, startReorder, exitListMode } = useListMode()
 const router = useRouter()
 
 // Appended, not inserted: `stepTab` below is index-based with no wrap-around, so putting
@@ -78,16 +84,33 @@ const SORT_CATEGORIES = [
   { by: 'dateAdded', defaultOrder: 'desc', labelKey: 'library.sort.dateAdded' },
   { by: 'artist', defaultOrder: 'asc', labelKey: 'library.sort.artist' },
   { by: 'duration', defaultOrder: 'desc', labelKey: 'library.sort.duration' },
+  { by: 'custom', labelKey: 'library.sort.custom' },
 ]
 
 const currentSortLabel = computed(() => {
   const match = SORT_CATEGORIES.find((cat) => cat.by === sortBy.value)
   const name = match ? t(match.labelKey) : t('library.sort.byTitle')
+  if (sortBy.value === 'custom') return name
   const arrow = sortOrder.value === 'desc' ? '↓' : '↑'
   return `${name} ${arrow}`
 })
 
+const canReorder = computed(
+  () => tab.value === 'songs' && sortBy.value === 'custom' && !query.value.trim() && visibleTracks.value.length > 1,
+)
+
+watch([tab, query], () => {
+  if (reordering.value) exitListMode()
+})
+
 function selectSort(cat) {
+  if (cat.by === 'custom') {
+    const again = sortBy.value === 'custom'
+    const isNew = startCustomSort()
+    sortSheetOpen.value = false
+    if ((again || isNew) && canReorder.value) startReorder()
+    return
+  }
   if (sortBy.value === cat.by) {
     const nextOrder = sortOrder.value === 'asc' ? 'desc' : 'asc'
     setSorting(cat.by, nextOrder)
@@ -103,6 +126,7 @@ function selectSort(cat) {
  * @param {'left' | 'right'} direction
  */
 function stepTab(direction) {
+  if (mode.value !== null) return
   const index = TABS.indexOf(tab.value)
   const next = direction === 'left' ? index + 1 : index - 1
   if (next < 0 || next >= TABS.length) return
@@ -111,6 +135,27 @@ function stepTab(direction) {
 
 // The search field and the tab strip do their own horizontal dragging (caret, scroll).
 useHorizontalSwipe(page, { onSwipe: stepTab, ignore: '.segmented, .search' })
+
+function tracksOnScreen() {
+  if (tab.value === 'songs') return visibleTracks.value
+  if (tab.value !== 'folders') return []
+  return folders.value.filter((folder) => expanded.value.includes(folder.key)).flatMap((folder) => folder.tracks)
+}
+
+useLongPress(page, {
+  selector: '.track-row',
+  ignore: '.row-menu',
+  isBlocked: () => mode.value !== null,
+  onLongPress: (row) => {
+    const track = tracks.value.find((item) => String(item.id) === row.dataset.trackId)
+    startSelect({
+      scope: { kind: 'library', canReorder: canReorder.value },
+      key: track.id,
+      track,
+      all: () => tracksOnScreen().map((item) => [item.id, item]),
+    })
+  },
+})
 
 // Four tabs no longer fit on a narrow screen, so the strip scrolls — which means the tab
 // a swipe just selected can be off screen. Bring it back into view.
@@ -129,6 +174,16 @@ watch(tab, () => {
  */
 const songList = ref(null)
 useLazyArtwork(songList, () => [tab.value, visibleTracks.value])
+
+const { dragIndex, dragOffset, shiftFor } = useDragReorder(songList, {
+  rowCount: () => visibleTracks.value.length,
+  handle: '.reordering .row-menu',
+  onDrop: (from, to) => moveInCustomOrder(visibleTracks.value[from], visibleTracks.value[to], to > from),
+})
+
+function rowShift(index) {
+  return dragIndex.value === index ? dragOffset.value : shiftFor(index)
+}
 
 onMounted(() => {
   // Resolves the permission first, then queries MediaStore only if it is granted —
@@ -276,12 +331,15 @@ async function onViewInFolder(track) {
 
 <template>
   <section ref="page" class="page">
-    <header class="head">
+    <header class="head" :class="{ pinned: mode !== null }">
       <h1 class="page-title">{{ t('library.title') }}</h1>
       <!-- Same visibility as the count: while a permission state owns the screen there is
            nothing to rescan yet. Shown through the empty state on purpose — a finished
            download that MediaStore already has is exactly the case with nothing to count. -->
-      <div v-if="!canAsk && !blocked" class="head-actions">
+      <button v-if="mode !== null" type="button" class="link" @click="exitListMode">
+        {{ reordering ? t('reorder.done') : t('selection.cancel') }}
+      </button>
+      <div v-else-if="!canAsk && !blocked" class="head-actions">
         <!-- Downloads land in MediaStore from outside this screen, so there is no local
              event to react to; re-running the same listTracks() query on demand is the
              only way a finished download can appear without restarting the app. -->
@@ -371,7 +429,11 @@ async function onViewInFolder(track) {
         <template v-if="tab === 'songs'">
           <div class="songs-bar">
             <span class="songs-count">{{ visibleTracks.length === 1 ? t('library.count.song') : t('library.count.songs', { count: visibleTracks.length }) }}</span>
+            <button v-if="canReorder && mode === null" type="button" class="link" @click="startReorder">
+              {{ t('reorder.start') }}
+            </button>
             <button
+              v-if="!reordering"
               type="button"
               class="sort-trigger"
               :aria-label="t('library.sort.title')"
@@ -385,7 +447,29 @@ async function onViewInFolder(track) {
           </div>
 
           <ul ref="songList" class="list">
-            <li v-for="track in visibleTracks" :key="track.id">
+            <li
+              v-for="(track, index) in visibleTracks"
+              :key="track.id"
+              v-memo="[
+                track,
+                index,
+                player.mediaId.value === track.uri,
+                player.isPlaying.value && player.mediaId.value === track.uri,
+                dragIndex === index,
+                rowShift(index),
+              ]"
+              class="row-wrap"
+              :class="{ dragging: dragIndex === index }"
+              :data-row-index="index"
+              :style="
+                rowShift(index) || dragIndex === index
+                  ? {
+                      transform: `translateY(${rowShift(index)}px)`,
+                      transition: dragIndex === index ? 'none' : null,
+                    }
+                  : null
+              "
+            >
               <TrackRow
                 :track="track"
                 :active="player.mediaId.value === track.uri"
@@ -448,6 +532,17 @@ async function onViewInFolder(track) {
             <span>{{ t(cat.labelKey) }}</span>
             <span v-if="sortBy === cat.by" class="sort-arrow-wrap" aria-hidden="true">
               <svg
+                v-if="cat.by === 'custom'"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.3"
+                class="sort-arrow"
+              >
+                <path d="m5 13 4.5 4.5L19 7" />
+              </svg>
+              <svg
+                v-else
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
@@ -484,10 +579,32 @@ async function onViewInFolder(track) {
   margin-bottom: 0.8rem;
 }
 
+.pinned {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  margin-top: calc(-1 * (var(--safe-top) + 0.6rem));
+  margin-inline: -1rem;
+  padding: calc(var(--safe-top) + 0.6rem) 1rem 0.3rem;
+  margin-bottom: 0.5rem;
+  background: var(--bg);
+}
+
 .page-title {
   font-family: var(--font-display);
   font-size: 1.6rem;
   margin: 0;
+}
+
+.link {
+  flex-shrink: 0;
+  height: 2.3rem;
+  padding: 0.5rem 0.4rem;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 0.88rem;
+  font-weight: 500;
 }
 
 .head-actions {
@@ -692,8 +809,32 @@ async function onViewInFolder(track) {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  min-height: 1.8rem;
   margin: 0.35rem 0 0.2rem;
   padding: 0 0.2rem;
+}
+
+.songs-bar .link {
+  height: auto;
+  margin: 0 0.5rem 0 auto;
+  padding-block: 0.25rem;
+}
+
+.row-wrap {
+  transition: transform 0.15s ease;
+}
+
+.row-wrap.dragging {
+  position: relative;
+  z-index: 1;
+  background: var(--surface-1);
+  border-radius: 0.6rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .row-wrap {
+    transition: none;
+  }
 }
 
 .songs-count {

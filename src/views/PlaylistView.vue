@@ -9,6 +9,8 @@ import { useCast } from '../composables/useCast'
 import { useLazyArtwork } from '../composables/useLazyArtwork'
 import { useDragReorder } from '../composables/useDragReorder'
 import { useTrackMenu } from '../composables/useTrackMenu'
+import { useListMode } from '../composables/useListMode'
+import { useLongPress } from '../composables/useLongPress'
 import { Player } from '../plugins/player'
 import TrackRow from '../components/TrackRow.vue'
 import TrackMenu from '../components/TrackMenu.vue'
@@ -37,6 +39,7 @@ const {
 const player = usePlayer()
 const cast = useCast()
 const { openTrackMenu } = useTrackMenu()
+const { mode, startSelect, startReorder, exitListMode } = useListMode()
 
 /** `'favorites' | 'recentlyAdded' | 'user'` — which of the three list kinds this route is. */
 const kind = computed(() => {
@@ -149,7 +152,7 @@ watch(() => route.params.id, fetchPlaylistPaths, { immediate: true })
 /**
  * Re-fetches paths when the current playlist's count drops — this happens when a track is
  * deleted from device storage (`TrackMenu.onDeleteFromDevice`), which calls
- * `usePlaylists.removeTrackPath` to patch the module-level `playlists` count without a
+ * `usePlaylists.deleteFromDevice` to patch the module-level `playlists` count without a
  * route change. Without this watch, `playlistPaths` would still contain the deleted path
  * and `missingCount` would stay at 1 indefinitely, showing a banner that can never
  * be dismissed.
@@ -186,7 +189,26 @@ useLazyArtwork(trackList, () => [route.params.id, displayTracks.value])
 const { dragIndex, dragOffset, shiftFor } = useDragReorder(trackList, {
   rowCount: () => displayTracks.value.length,
   onDrop: onDragCommit,
+  handle: '.reordering .row-menu',
+})
+
+useLongPress(trackList, {
+  selector: '.track-row',
   ignore: '.row-menu',
+  isBlocked: () => mode.value !== null,
+  onLongPress: (row) => {
+    const track = displayTracks.value.find((item) => String(item.id) === row.dataset.trackId)
+    startSelect({
+      scope: {
+        kind: 'playlist',
+        playlistId: kind.value === 'user' ? numericId.value : null,
+        canReorder: kind.value === 'user' && displayTracks.value.length > 1,
+      },
+      key: track.id,
+      track,
+      all: () => displayTracks.value.map((item) => [item.id, item]),
+    })
+  },
 })
 
 /**
@@ -371,7 +393,7 @@ watch(
 
 <template>
   <section class="page">
-    <header class="bar">
+    <header class="bar" :class="{ pinned: mode !== null }">
       <button type="button" class="icon-button" @click="router.back()">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
           <path d="M15 5.5 9 12l6 6.5" />
@@ -403,6 +425,9 @@ watch(
           </svg>
         </button>
       </div>
+      <button v-else-if="mode !== null" type="button" class="link" @click="exitListMode">
+        {{ mode === 'reorder' ? t('reorder.done') : t('selection.cancel') }}
+      </button>
       <div v-else-if="kind === 'user' || canSendToHa" class="bar-actions">
         <button
           v-if="canSendToHa"
@@ -434,7 +459,17 @@ watch(
       <span v-else class="bar-spacer" />
     </header>
 
-    <p v-if="displayTracks.length > 0" class="count">{{ countLabel }}</p>
+    <div v-if="displayTracks.length > 0" class="count-line">
+      <p class="count">{{ countLabel }}</p>
+      <button
+        v-if="kind === 'user' && displayTracks.length > 1 && mode === null"
+        type="button"
+        class="link"
+        @click="startReorder"
+      >
+        {{ t('reorder.start') }}
+      </button>
+    </div>
 
     <form v-if="haUploadOpen && canSendToHa" class="ha-upload-bar" @submit.prevent="confirmHaUpload">
       <label class="ha-upload-label" for="ha-playlist-folder">{{ t('playlists.sendToHaFolderLabel') }}</label>
@@ -627,15 +662,44 @@ watch(
   outline: none;
 }
 
+.pinned {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  margin-top: calc(-1 * (var(--safe-top) + 0.6rem));
+  margin-inline: -1rem;
+  padding: calc(var(--safe-top) + 0.6rem) 1rem 0.3rem;
+  margin-bottom: -0.3rem;
+  background: var(--bg);
+}
+
+.link {
+  flex-shrink: 0;
+  padding: 0.5rem 0.4rem;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 0.88rem;
+  font-weight: 500;
+}
+
+.count-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 2.2rem;
+  margin-top: 0.3rem;
+}
+
 .count {
-  margin: 0.6rem 0 0;
+  margin: 0;
   font-size: 0.76rem;
   color: var(--text-muted);
 }
 
 .list {
   list-style: none;
-  margin: 0.6rem 0 0;
+  margin: 0.2rem 0 0;
   padding: 0;
 }
 
