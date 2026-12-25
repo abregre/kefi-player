@@ -188,7 +188,7 @@ class CastService : Service() {
     companion object {
         private const val CHANNEL_ID = "cast"
         private const val NOTIFICATION_ID = 4001
-        private const val TARGET_LABEL = "H30"
+        private const val TARGET_LABEL = "Home Theater"
 
         private const val ACTION_UPDATE = "com.kefi.player.cast.UPDATE"
         private const val ACTION_TOGGLE = "com.kefi.player.cast.TOGGLE"

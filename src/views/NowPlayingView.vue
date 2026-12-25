@@ -90,13 +90,9 @@ function cycleRepeat() {
   player.setRepeatMode(REPEAT_CYCLE[player.repeatMode.value] ?? 'all')
 }
 
-function onCastToggle() {
-  if (!cast.hasToken.value || !cast.haUrl.value) {
-    router.push('/settings')
-    return
-  }
-  cast.toggleOutputTarget()
-}
+const showCastButton = computed(
+  () => cast.outputTarget.value === 'h30' || (cast.hasToken.value && Boolean(cast.haUrl.value)),
+)
 
 const volDragging = ref(false)
 const volDragValue = ref(0)
@@ -208,12 +204,13 @@ const { offset, dragging: sheetDragging } = useVerticalDismiss(page, {
            `.option:disabled` during a busy round trip). -->
       <div class="bar-actions">
         <button
+          v-if="showCastButton"
           type="button"
           class="icon-button"
           :class="{ on: cast.outputTarget.value === 'h30' }"
           :aria-label="t('cast.toggleAria')"
           :aria-pressed="cast.outputTarget.value === 'h30'"
-          @click="onCastToggle"
+          @click="cast.toggleOutputTarget()"
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
             <path d="M2 16.1A5 5 0 0 1 5.9 20M2 12.05A9 9 0 0 1 9.95 20M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6" />

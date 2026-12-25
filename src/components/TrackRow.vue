@@ -146,6 +146,7 @@ const cover = computed(() => artwork.value[props.track.id] ?? null)
   width: 100%;
   height: 100%;
   object-fit: cover;
+  pointer-events: none;
 }
 
 .art-placeholder {

@@ -50,8 +50,18 @@ import { formatBytes, formatMs } from '../utils/format'
 const emit = defineEmits(['view-in-folder'])
 
 const { t } = useI18n()
-const { playlists, isFavorite, toggleFavorite, createPlaylist, addToPlaylist, removeTrackPath, pathOf } = usePlaylists()
-const { activeTrack, queueIndex, closeTrackMenu } = useTrackMenu()
+const {
+  playlists,
+  isFavorite,
+  toggleFavorite,
+  createPlaylist,
+  addToPlaylist,
+  removeFromPlaylist,
+  removeTrackPath,
+  pathOf,
+  errorMessage: playlistError,
+} = usePlaylists()
+const { activeTrack, queueIndex, playlistId, closeTrackMenu } = useTrackMenu()
 const player = usePlayer()
 const cast = useCast()
 
@@ -375,6 +385,19 @@ async function onRemoveFromQueue() {
   }
 }
 
+async function onRemoveFromPlaylist() {
+  if (!activeTrack.value || playlistId.value === null || busy.value) return
+  busy.value = true
+  notice.value = null
+  try {
+    await removeFromPlaylist(playlistId.value, activeTrack.value)
+    if (playlistError.value) notice.value = { kind: 'error', text: t('trackMenu.actionFailed') }
+    else close()
+  } finally {
+    busy.value = false
+  }
+}
+
 function onViewInFolder() {
   if (!activeTrack.value) return
   // Every listener (LibraryView, PlaylistView, NowPlayingView) navigates to/within the
@@ -525,6 +548,21 @@ function formatDateAdded(dateAdded) {
               </svg>
             </span>
             <span class="option-label">{{ t('trackMenu.removeFromQueue') }}</span>
+          </button>
+
+          <button
+            v-if="playlistId !== null"
+            type="button"
+            class="option danger-option"
+            :disabled="busy"
+            @click="onRemoveFromPlaylist"
+          >
+            <span class="option-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+                <path d="M4 6h11M4 12h11M4 18h6M14 18h6" />
+              </svg>
+            </span>
+            <span class="option-label">{{ t('trackMenu.removeFromPlaylist') }}</span>
           </button>
 
           <button

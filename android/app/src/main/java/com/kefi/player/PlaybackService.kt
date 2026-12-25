@@ -252,7 +252,10 @@ class PlaybackService : MediaLibraryService() {
     private fun persistState(target: Player) {
         sampleResumePoint(target)
         val uris = target.queueUris()
-        if (uris.isEmpty()) return
+        if (uris.isEmpty()) {
+            if (!restoreInProgress) PlaybackStateStore.clear(applicationContext)
+            return
+        }
         PlaybackStateStore.save(
             context = applicationContext,
             uris = uris,
@@ -475,9 +478,11 @@ class PlaybackService : MediaLibraryService() {
             val restored = PlaybackStateStore.restore(applicationContext)
             withContext(Dispatchers.Main) {
                 if (restored != null) {
-                    exoPlayer.setMediaItems(restored.items, restored.index, restored.positionMs)
                     exoPlayer.shuffleModeEnabled = restored.shuffle
                     exoPlayer.repeatMode = restored.repeatMode
+                }
+                if (restored != null && exoPlayer.mediaItemCount == 0) {
+                    exoPlayer.setMediaItems(restored.items, restored.index, restored.positionMs)
                     exoPlayer.prepare()
                     Log.i(
                         "KefiApp",

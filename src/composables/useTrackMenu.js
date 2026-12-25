@@ -24,6 +24,7 @@ import { computed, readonly, ref } from 'vue'
 const activeTrack = ref(null)
 /** Queue index when the sheet was opened from QueueView; null everywhere else. */
 const queueIndex = ref(null)
+const playlistId = ref(null)
 
 const isOpen = computed(() => activeTrack.value !== null)
 
@@ -35,6 +36,7 @@ const isOpen = computed(() => activeTrack.value !== null)
 function openTrackMenu(track, options = {}) {
   activeTrack.value = track
   queueIndex.value = Number.isInteger(options.queueIndex) ? options.queueIndex : null
+  playlistId.value = Number.isInteger(options.playlistId) ? options.playlistId : null
 }
 
 /**
@@ -46,6 +48,7 @@ function openTrackMenu(track, options = {}) {
 function closeTrackMenu() {
   activeTrack.value = null
   queueIndex.value = null
+  playlistId.value = null
 }
 
 export function useTrackMenu() {
@@ -56,6 +59,7 @@ export function useTrackMenu() {
     // its in-progress "new playlist" input) when a menu opens or closes.
     activeTrack: readonly(activeTrack),
     queueIndex: readonly(queueIndex),
+    playlistId: readonly(playlistId),
     isOpen,
     openTrackMenu,
     closeTrackMenu,

@@ -253,6 +253,7 @@ async function onDragCommit(fromIndex, toIndex) {
  */
 async function cleanMissing() {
   if (kind.value !== 'user' || missingCount.value === 0) return
+  if (!window.confirm(t('playlists.confirmCleanMissing', { count: missingCount.value }))) return
   const survivingPaths = playlistPaths.value.filter((path) => trackByPath.value.has(path))
   playlistPaths.value = survivingPaths
   await cleanMissingFromPlaylist(numericId.value, survivingPaths)
@@ -542,7 +543,7 @@ watch(
           :active="player.mediaId.value === track.uri"
           :playing="player.isPlaying.value && player.mediaId.value === track.uri"
           @select="playFrom"
-          @options="openTrackMenu"
+          @options="openTrackMenu($event, { playlistId: kind === 'user' ? numericId : null })"
         />
       </li>
     </ul>

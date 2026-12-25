@@ -1,4 +1,4 @@
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
 
 /**
  * Horizontal travel (CSS px) before a touch reads as "this finger is swiping a row away"
@@ -140,22 +140,31 @@ export function useSwipeRemove(container, { onRemove, isBlocked, ignore }) {
     return Math.min(1, Math.abs(swipeOffset.value) / (rowWidth.value * REMOVE_FRACTION))
   }
 
-  onMounted(() => {
-    const element = container.value
-    if (!element) return
+  function attach(element) {
     element.addEventListener('touchstart', onStart, { passive: true })
     element.addEventListener('touchmove', onMove, { passive: false })
     element.addEventListener('touchend', onEnd, { passive: true })
     element.addEventListener('touchcancel', reset, { passive: true })
-  })
+  }
 
-  onBeforeUnmount(() => {
-    const element = container.value
-    if (!element) return
+  function detach(element) {
     element.removeEventListener('touchstart', onStart)
     element.removeEventListener('touchmove', onMove)
     element.removeEventListener('touchend', onEnd)
     element.removeEventListener('touchcancel', reset)
+  }
+
+  watch(
+    container,
+    (element, previous) => {
+      if (previous) detach(previous)
+      if (element) attach(element)
+    },
+    { immediate: true, flush: 'post' },
+  )
+
+  onBeforeUnmount(() => {
+    if (container.value) detach(container.value)
   })
 
   return { swipeIndex, swipeOffset, swipeProgress }

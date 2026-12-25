@@ -72,7 +72,14 @@ object PlaybackStateStore {
     }
 
     fun clear(context: Context) {
-        prefs(context).edit().clear().apply()
+        prefs(context).edit()
+            .remove(KEY_QUEUE)
+            .remove(KEY_INDEX)
+            .remove(KEY_POSITION)
+            .remove(KEY_SHUFFLE)
+            .remove(KEY_REPEAT)
+            .remove(KEY_SAVED_AT)
+            .apply()
     }
 
     /**
@@ -118,6 +125,8 @@ object PlaybackStateStore {
             return@withContext null
         }
 
+        val shuffle = p.getBoolean(KEY_SHUFFLE, false)
+        val repeatMode = p.getInt(KEY_REPEAT, Player.REPEAT_MODE_OFF)
         val survivingIndices = storedUris.indices.filter { isResolvable(context, storedUris[it]) }
         if (survivingIndices.isEmpty()) {
             Log.i(
@@ -144,8 +153,8 @@ object PlaybackStateStore {
             items = items,
             index = index,
             positionMs = positionMs,
-            shuffle = p.getBoolean(KEY_SHUFFLE, false),
-            repeatMode = p.getInt(KEY_REPEAT, Player.REPEAT_MODE_OFF),
+            shuffle = shuffle,
+            repeatMode = repeatMode,
         )
     }
 

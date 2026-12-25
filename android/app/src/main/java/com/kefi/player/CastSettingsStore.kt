@@ -4,13 +4,12 @@ import android.content.Context
 
 object CastSettingsStore {
 
-    const val DEFAULT_HA_URL = "http://192.168.100.22:8123"
     const val DEFAULT_OUTPUT_TARGET = "phone"
     const val TARGET_PHONE = "phone"
     const val TARGET_H30 = "h30"
 
     data class Settings(
-        val haUrl: String = DEFAULT_HA_URL,
+        val haUrl: String = "",
         val haToken: String = "",
         val outputTarget: String = DEFAULT_OUTPUT_TARGET,
     )
@@ -42,10 +41,8 @@ object CastSettingsStore {
         outputTarget = getOutputTarget(context),
     )
 
-    fun getHaUrl(context: Context): String {
-        val raw = prefs(context).getString(KEY_HA_URL, null) ?: return DEFAULT_HA_URL
-        return normalizeHaUrl(raw).ifBlank { DEFAULT_HA_URL }
-    }
+    fun getHaUrl(context: Context): String =
+        normalizeHaUrl(prefs(context).getString(KEY_HA_URL, "").orEmpty())
 
     fun getHaToken(context: Context): String =
         prefs(context).getString(KEY_HA_TOKEN, "")?.trim().orEmpty()

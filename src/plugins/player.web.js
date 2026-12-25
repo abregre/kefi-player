@@ -123,16 +123,16 @@ export class PlayerWeb extends WebPlugin {
 
   /** @type {import('./player').CastSettings} */
   castSettings = {
-    haUrl: 'http://homeassistant.local:8123',
-    hasToken: true,
-    haToken: 'mock-ha-token',
+    haUrl: '',
+    hasToken: false,
+    haToken: '',
   }
 
   /** @type {import('./player').CastState} */
   castState = {
     outputTarget: 'phone',
-    haUrl: 'http://homeassistant.local:8123',
-    hasToken: true,
+    haUrl: '',
+    hasToken: false,
     connected: false,
     btConnected: true,
     volume: 18,
@@ -590,7 +590,7 @@ export class PlayerWeb extends WebPlugin {
 
   async listHaFolders() {
     return {
-      folders: ['erwtika', 'xasimo', 'kefi'].map((id) => ({ id, label: id })),
+      folders: ['rock', 'jazz'].map((id) => ({ id, label: id })),
     }
   }
 

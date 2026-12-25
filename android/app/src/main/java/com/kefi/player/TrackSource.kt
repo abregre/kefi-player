@@ -78,6 +78,7 @@ object TrackSource {
     /** MediaStore's placeholder for an untagged artist/album; showing it verbatim is worse
      *  than showing nothing, because the UI already has its own "unknown" strings. */
     private const val UNKNOWN = "<unknown>"
+    private const val MAX_QUERY_IDS = 900
 
     /**
      * `RELATIVE_PATH` ("Music/kefi-qa/") is the modern, volume-independent answer and the
@@ -261,55 +262,57 @@ object TrackSource {
             MediaStore.Audio.Media.ALBUM_ARTIST,
             MediaStore.Audio.Media.TRACK,
         )
-        val selection = "${MediaStore.Audio.Media._ID} IN (${ids.joinToString(",") { "?" }})"
-        val args = ids.map { it.toString() }.toTypedArray()
         val result = mutableMapOf<Long, MediaMetadata>()
-        context.contentResolver
-            .query(audioCollection(), projection, selection, args, null)
-            ?.use { cursor ->
-                val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-                val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
-                val displayNameCol =
-                    cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
-                val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
-                val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
-                val albumArtistCol =
-                    cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ARTIST)
-                val trackCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TRACK)
-                while (cursor.moveToNext()) {
-                    val id = cursor.getLong(idCol)
-                    val title = cursor.getString(titleCol)?.takeIf { it.isNotBlank() }
-                        ?: cursor.getString(displayNameCol)
-                    // NO setDisplayTitle: the legacy MediaMetadataCompat bridge (Bluetooth
-                    // AVRCP, older lock screens, Android Auto) renders the DISPLAY_* triplet
-                    // when DISPLAY_TITLE is present and only falls back to title/artist/album
-                    // otherwise. Setting just the display title turned the session's
-                    // description from "Zeibekiko, Nikos Alexiou, Kefi Vol 1" into
-                    // "Zeibekiko, null, null" — verified in `dumpsys media_session`.
-                    result[id] = MediaMetadata.Builder()
-                        .setTitle(title)
-                        .setArtist(cursor.getString(artistCol)?.takeUnless { it == UNKNOWN })
-                        .setAlbumTitle(cursor.getString(albumCol)?.takeUnless { it == UNKNOWN })
-                        .setAlbumArtist(
-                            cursor.getString(albumArtistCol)?.takeUnless { it == UNKNOWN },
-                        )
-                        // MediaStore packs disc and track into one number as
-                        // disc * 1000 + track, so a plain read shows "1001" for track 1.
-                        .setTrackNumber(
-                            if (cursor.isNull(trackCol)) null else cursor.getInt(trackCol) % 1000,
-                        )
-                        // NO artworkUri. MediaStore's album art is per ALBUM, and it groups
-                        // by album tag: two tracks with the same (or empty) album tag share one
-                        // album_id, so pointing both at it shows whichever cover the scanner
-                        // happened to extract first — on a real device, two tracks that each
-                        // had their own art both wore a third track's (2026-08-20). The
-                        // extractor's per-track `artworkData` is the correct source and Media3
-                        // fills it in on its own; no art at all beats confidently wrong art.
-                        .setIsBrowsable(false)
-                        .setIsPlayable(true)
-                        .build()
+        for (chunk in ids.chunked(MAX_QUERY_IDS)) {
+            val selection = "${MediaStore.Audio.Media._ID} IN (${chunk.joinToString(",") { "?" }})"
+            val args = chunk.map { it.toString() }.toTypedArray()
+            context.contentResolver
+                .query(audioCollection(), projection, selection, args, null)
+                ?.use { cursor ->
+                    val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+                    val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+                    val displayNameCol =
+                        cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
+                    val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+                    val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
+                    val albumArtistCol =
+                        cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ARTIST)
+                    val trackCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TRACK)
+                    while (cursor.moveToNext()) {
+                        val id = cursor.getLong(idCol)
+                        val title = cursor.getString(titleCol)?.takeIf { it.isNotBlank() }
+                            ?: cursor.getString(displayNameCol)
+                        // NO setDisplayTitle: the legacy MediaMetadataCompat bridge (Bluetooth
+                        // AVRCP, older lock screens, Android Auto) renders the DISPLAY_* triplet
+                        // when DISPLAY_TITLE is present and only falls back to title/artist/album
+                        // otherwise. Setting just the display title turned the session's
+                        // description from "Zeibekiko, Nikos Alexiou, Kefi Vol 1" into
+                        // "Zeibekiko, null, null" — verified in `dumpsys media_session`.
+                        result[id] = MediaMetadata.Builder()
+                            .setTitle(title)
+                            .setArtist(cursor.getString(artistCol)?.takeUnless { it == UNKNOWN })
+                            .setAlbumTitle(cursor.getString(albumCol)?.takeUnless { it == UNKNOWN })
+                            .setAlbumArtist(
+                                cursor.getString(albumArtistCol)?.takeUnless { it == UNKNOWN },
+                            )
+                            // MediaStore packs disc and track into one number as
+                            // disc * 1000 + track, so a plain read shows "1001" for track 1.
+                            .setTrackNumber(
+                                if (cursor.isNull(trackCol)) null else cursor.getInt(trackCol) % 1000,
+                            )
+                            // NO artworkUri. MediaStore's album art is per ALBUM, and it groups
+                            // by album tag: two tracks with the same (or empty) album tag share one
+                            // album_id, so pointing both at it shows whichever cover the scanner
+                            // happened to extract first — on a real device, two tracks that each
+                            // had their own art both wore a third track's (2026-08-20). The
+                            // extractor's per-track `artworkData` is the correct source and Media3
+                            // fills it in on its own; no art at all beats confidently wrong art.
+                            .setIsBrowsable(false)
+                            .setIsPlayable(true)
+                            .build()
+                    }
                 }
-            }
+        }
         return result
     }
 

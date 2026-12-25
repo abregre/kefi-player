@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { LOCALES, useI18n } from '../i18n'
 import { Player } from '../plugins/player'
 import { registerTap } from '../composables/useEasterEgg'
@@ -60,6 +60,27 @@ const castStatus = computed(() => {
   }
   return { kind: 'off', text: t('cast.statusNotTested') }
 })
+
+const CAST_HOLD_MS = 3000
+const showCast = ref(cast.hasToken.value)
+const castSection = ref(null)
+let castHoldTimer = null
+
+function startCastHold() {
+  cancelCastHold()
+  if (showCast.value) return
+  castHoldTimer = setTimeout(async () => {
+    showCast.value = true
+    await nextTick()
+    castSection.value?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+  }, CAST_HOLD_MS)
+}
+
+function cancelCastHold() {
+  clearTimeout(castHoldTimer)
+}
+
+onBeforeUnmount(cancelCastHold)
 
 async function onTestAndSaveCast() {
   const result = await cast.saveAndTestSettings({
@@ -150,73 +171,75 @@ async function addWidget() {
       <button type="button" class="option" @click="router.push('/settings/volume-booster')"><span>{{ t('sound.booster') }}</span><span class="summary">{{ sound?.volumeBooster?.enabled ? t('sound.on') : t('sound.off') }} ›</span></button>
     </div>
 
-    <h2 class="section-title">{{ t('cast.settingsSection') }}</h2>
-    <div class="card">
-      <div class="field-row">
-        <label class="field-label" for="ha-url-input">{{ t('cast.haUrlLabel') }}</label>
-        <div class="field-input-wrap">
-          <input
-            id="ha-url-input"
-            v-model="haUrlInput"
-            type="url"
-            inputmode="url"
-            spellcheck="false"
-            autocapitalize="none"
-            class="field-input"
-            :placeholder="t('cast.haUrlPlaceholder')"
-          />
+    <template v-if="showCast">
+      <h2 ref="castSection" class="section-title">{{ t('cast.settingsSection') }}</h2>
+      <div class="card">
+        <div class="field-row">
+          <label class="field-label" for="ha-url-input">{{ t('cast.haUrlLabel') }}</label>
+          <div class="field-input-wrap">
+            <input
+              id="ha-url-input"
+              v-model="haUrlInput"
+              type="url"
+              inputmode="url"
+              spellcheck="false"
+              autocapitalize="none"
+              class="field-input"
+              :placeholder="t('cast.haUrlPlaceholder')"
+            />
+          </div>
         </div>
-      </div>
-      <div class="field-row">
-        <label class="field-label" for="ha-token-input">{{ t('cast.haTokenLabel') }}</label>
-        <div class="field-input-wrap">
-          <input
-            id="ha-token-input"
-            v-model="haTokenInput"
-            :type="showToken ? 'text' : 'password'"
-            spellcheck="false"
-            autocapitalize="none"
-            class="field-input"
-            :placeholder="t('cast.haTokenPlaceholder')"
-          />
+        <div class="field-row">
+          <label class="field-label" for="ha-token-input">{{ t('cast.haTokenLabel') }}</label>
+          <div class="field-input-wrap">
+            <input
+              id="ha-token-input"
+              v-model="haTokenInput"
+              :type="showToken ? 'text' : 'password'"
+              spellcheck="false"
+              autocapitalize="none"
+              class="field-input"
+              :placeholder="t('cast.haTokenPlaceholder')"
+            />
+            <button
+              type="button"
+              class="field-icon-btn"
+              :aria-label="showToken ? t('cast.hideToken') : t('cast.showToken')"
+              @click="showToken = !showToken"
+            >
+              <svg v-if="showToken" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <path d="M3 3l18 18" />
+                <path d="M10.58 10.58a2 2 0 0 0 2.83 2.83" />
+                <path d="M9.88 5.09A9.77 9.77 0 0 1 12 4.9c6.5 0 10 7.1 10 7.1a16.8 16.8 0 0 1-3.36 4.35" />
+                <path d="M6.61 6.61A16.7 16.7 0 0 0 2 12s3.5 7.1 10 7.1a9.8 9.8 0 0 0 4.3-.98" />
+              </svg>
+              <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z" />
+                <circle cx="12" cy="12" r="2.8" />
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div class="card-footer-pad">
+          <div class="compact-status-line">
+            <span>{{ t('cast.statusLabel') }}</span>
+            <span class="status-badge" :class="castStatus.kind" role="status">{{ castStatus.text }}</span>
+          </div>
           <button
             type="button"
-            class="field-icon-btn"
-            :aria-label="showToken ? t('cast.hideToken') : t('cast.showToken')"
-            @click="showToken = !showToken"
+            class="primary-btn"
+            :disabled="cast.testing.value"
+            @click="onTestAndSaveCast"
           >
-            <svg v-if="showToken" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-              <path d="M3 3l18 18" />
-              <path d="M10.58 10.58a2 2 0 0 0 2.83 2.83" />
-              <path d="M9.88 5.09A9.77 9.77 0 0 1 12 4.9c6.5 0 10 7.1 10 7.1a16.8 16.8 0 0 1-3.36 4.35" />
-              <path d="M6.61 6.61A16.7 16.7 0 0 0 2 12s3.5 7.1 10 7.1a9.8 9.8 0 0 0 4.3-.98" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+              <path d="m5 13 4.5 4.5L19 7" />
             </svg>
-            <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-              <path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z" />
-              <circle cx="12" cy="12" r="2.8" />
-            </svg>
+            {{ cast.testing.value ? t('cast.testing') : t('cast.saveAndTest') }}
           </button>
         </div>
       </div>
-      <div class="card-footer-pad">
-        <div class="compact-status-line">
-          <span>{{ t('cast.statusLabel') }}</span>
-          <span class="status-badge" :class="castStatus.kind" role="status">{{ castStatus.text }}</span>
-        </div>
-        <button
-          type="button"
-          class="primary-btn"
-          :disabled="cast.testing.value"
-          @click="onTestAndSaveCast"
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
-            <path d="m5 13 4.5 4.5L19 7" />
-          </svg>
-          {{ cast.testing.value ? t('cast.testing') : t('cast.saveAndTest') }}
-        </button>
-      </div>
-    </div>
-    <p class="note">{{ t('cast.tokenHint') }}</p>
+      <p class="note">{{ t('cast.tokenHint') }}</p>
+    </template>
 
     <h2 class="section-title">{{ t('settings.playback') }}</h2>
     <div class="card">
@@ -302,25 +325,17 @@ async function addWidget() {
     <p v-if="pinRefused" class="note">{{ t('settings.widget.manual') }}</p>
 
     <h2 class="section-title">{{ t('settings.about') }}</h2>
-    <div class="card about">
+    <div
+      class="card about"
+      @click="registerTap()"
+      @pointerdown="startCastHold"
+      @pointerup="cancelCastHold"
+      @pointercancel="cancelCastHold"
+      @pointerleave="cancelCastHold"
+      @contextmenu.prevent
+    >
       <p class="app-name">{{ t('app.name') }}</p>
       <p class="about-body">{{ t('settings.about.body') }}</p>
-    </div>
-
-    <!--
-      Text only, deliberately: there is no donation link yet (decided 2026-08-20). When one
-      exists this becomes a button that opens it — which needs a plugin method to hand the
-      url to the system browser, since a Capacitor WebView would otherwise open it inside
-      the app. Until then a dead button would be worse than none.
-    -->
-    <h2 class="section-title">{{ t('settings.support') }}</h2>
-    <div class="card support" @click="registerTap()">
-      <span class="support-icon" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="currentColor">
-          <path d="M12 20.3s-7.5-4.6-7.5-9.4a4.2 4.2 0 0 1 7.5-2.6 4.2 4.2 0 0 1 7.5 2.6c0 4.8-7.5 9.4-7.5 9.4Z" />
-        </svg>
-      </span>
-      <p class="support-body">{{ t('settings.support.body') }}</p>
     </div>
   </section>
 </template>
@@ -411,33 +426,6 @@ async function addWidget() {
 
 .about {
   padding: 0.9rem;
-}
-
-.support {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.7rem;
-  padding: 0.9rem;
-  background: var(--accent-soft);
-  border-color: var(--accent-soft);
-}
-
-.support-icon {
-  flex-shrink: 0;
-  color: var(--accent);
-}
-
-.support-icon svg {
-  display: block;
-  width: 1.3rem;
-  height: 1.3rem;
-}
-
-.support-body {
-  margin: 0;
-  font-size: 0.85rem;
-  line-height: 1.45;
-  user-select: none;
 }
 
 .app-name {

@@ -38,7 +38,7 @@ object PlaylistContinuation {
             val path = if (track.folder.isEmpty()) track.displayName else "${track.folder}/${track.displayName}"
             path to track.uri
         }
-        for (step in 1..playlists.size) {
+        for (step in 1 until playlists.size) {
             val candidate = playlists[(start + step) % playlists.size]
             if (candidate.count == 0) continue
             val uris = dao.listPlaylistPaths(candidate.id).mapNotNull { byPath[it] }

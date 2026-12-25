@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
 /**
  * How long (ms) a touch must sit still on a row before it "arms" — i.e. before the next
@@ -289,9 +289,7 @@ export function useDragReorder(container, { rowCount, onDrop, ignore }) {
     return 0
   }
 
-  onMounted(() => {
-    const element = container.value
-    if (!element) return
+  function attach(element) {
     element.addEventListener('touchstart', onStart, { passive: true })
     // Must be non-passive so the gated preventDefault() above is even allowed to do
     // anything — a passive listener silently ignores a later preventDefault() call, so
@@ -303,15 +301,26 @@ export function useDragReorder(container, { rowCount, onDrop, ignore }) {
     // there is no write to undo and the rendered order was never touched, only the
     // in-progress transform offsets, which `reset()` zeroes.
     element.addEventListener('touchcancel', reset, { passive: true })
-  })
+  }
 
-  onBeforeUnmount(() => {
-    const element = container.value
-    if (!element) return
+  function detach(element) {
     element.removeEventListener('touchstart', onStart)
     element.removeEventListener('touchmove', onMove)
     element.removeEventListener('touchend', onEnd)
     element.removeEventListener('touchcancel', reset)
+  }
+
+  watch(
+    container,
+    (element, previous) => {
+      if (previous) detach(previous)
+      if (element) attach(element)
+    },
+    { immediate: true, flush: 'post' },
+  )
+
+  onBeforeUnmount(() => {
+    if (container.value) detach(container.value)
   })
 
   return { dragIndex, dragOffset, shiftFor }

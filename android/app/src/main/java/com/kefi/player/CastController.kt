@@ -63,12 +63,6 @@ object CastController {
     private const val END_REFRESH_WINDOW_MS = 4_000L
     private const val PREVIOUS_RESTART_THRESHOLD_MS = 3_000L
 
-    private val defaultFolders = listOf(
-        HaClient.HaFolder("erwtika", "Ερωτικά"),
-        HaClient.HaFolder("xasimo", "Χάσιμο"),
-        HaClient.HaFolder("kefi", "Kefi"),
-    )
-
     private val stateMutex = Mutex()
 
     @Volatile
@@ -635,20 +629,14 @@ object CastController {
         val appCtx = context.applicationContext
         val settings = CastSettingsStore.load(appCtx)
         val byId = LinkedHashMap<String, HaClient.HaFolder>()
-        for (folder in defaultFolders) {
-            byId[folder.id] = folder
-        }
         if (settings.haUrl.isNotBlank() && settings.haToken.isNotBlank()) {
             val status = runCatching { HaClient.getStatus(settings.haUrl, settings.haToken) }.getOrNull()
             if (status != null) {
                 for (preset in status.presets) {
-                    val existing = byId[preset.id]
-                    val label = if (preset.label.isNotBlank() && preset.label != preset.id) {
-                        preset.label
-                    } else {
-                        existing?.label ?: preset.label.ifBlank { preset.id }
-                    }
-                    byId[preset.id] = HaClient.HaFolder(id = preset.id, label = label)
+                    byId[preset.id] = HaClient.HaFolder(
+                        id = preset.id,
+                        label = preset.label.ifBlank { preset.id },
+                    )
                 }
             }
         }

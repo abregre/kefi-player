@@ -47,7 +47,7 @@ object HaClient {
     private const val CONNECT_TIMEOUT_MS = 5_000
     private const val READ_TIMEOUT_MS = 8_000
     private const val SAVE_READ_TIMEOUT_MS = 120_000
-    private const val ENTITY_MEDIA_PLAYER = "media_player.h30"
+    private const val ENTITY_MEDIA_PLAYER = "media_player.home_theater"
     private const val ENTITY_SENSOR = "sensor.music_player"
 
     suspend fun testConnection(haUrl: String, token: String): ConnectionResult =

@@ -54,6 +54,8 @@ export default {
   'playlists.missingEntries':
     '{count} κομμάτια δεν βρέθηκαν — μπορεί να μετακινήθηκαν ή διαγράφηκαν.',
   'playlists.cleanMissing': 'Εκκαθάριση',
+  'playlists.confirmCleanMissing':
+    'Να βγουν από τη λίστα {count} κομμάτια που δεν βρέθηκαν; Αν είναι σε κάρτα SD που έχεις αφαιρέσει, βάλ’ την πρώτα.',
   'playlists.empty.favorites.title': 'Δεν έχεις αγαπημένα ακόμα',
   'playlists.empty.favorites.body':
     'Πρόσθεσε ένα κομμάτι στα Αγαπημένα από το μενού επιλογών του.',
@@ -78,6 +80,7 @@ export default {
   'trackMenu.playNext': 'Παίξε στη συνέχεια',
   'trackMenu.addToQueue': 'Προσθήκη στην ουρά',
   'trackMenu.removeFromQueue': 'Αφαίρεση από την ουρά',
+  'trackMenu.removeFromPlaylist': 'Αφαίρεση από τη λίστα',
   'trackMenu.setRingtone': 'Ορισμός ως ήχος κλήσης',
   'trackMenu.setNotification': 'Ορισμός ως ήχος ειδοποίησης',
   'trackMenu.viewInFolder': 'Προβολή στον φάκελο',
@@ -253,25 +256,22 @@ export default {
   'settings.widget.add': 'Προσθήκη widget',
   'settings.widget.manual':
     'Αυτό το launcher δεν προσθέτει widget εκ μέρους της εφαρμογής. Πρόσθεσέ το από τη λίστα widget του launcher: παρατεταμένο πάτημα στην αρχική οθόνη, μετά «Widgets» και «Kefi Player».',
-  'settings.support': 'Υποστήριξη',
-  'settings.support.body':
-    'Το Kefi είναι δωρεάν, χωρίς διαφημίσεις και δουλεύει εντελώς εκτός σύνδεσης. Αν κέρδισε μια θέση στην αρχική σου οθόνη, οι δωρεές είναι ευπρόσδεκτες.',
   'settings.about': 'Σχετικά',
   'settings.about.body': 'Χωρίς λογαριασμούς, τίποτα δεν φεύγει από τη συσκευή σου από προεπιλογή.',
 
   'error.trackUnavailable': 'Το αρχείο δεν μπόρεσε να παίξει, το προσπεράσαμε.',
   'error.generic': 'Κάτι πήγε λάθος.',
 
-  'cast.toggleAria': 'Μετάδοση σε H30',
-  'cast.h30': 'H30',
-  'cast.h30Volume': 'Ένταση H30',
+  'cast.toggleAria': 'Μετάδοση σε Home Theater',
+  'cast.h30': 'Home Theater',
+  'cast.h30Volume': 'Ένταση Home Theater',
   'cast.volumeUp': 'Αύξηση έντασης',
   'cast.volumeDown': 'Μείωση έντασης',
   'cast.btOk': 'Bluetooth OK',
-  'cast.btOff': 'H30 εκτός Bluetooth',
-  'cast.settingsSection': 'H30 / Home Assistant',
+  'cast.btOff': 'Home Theater εκτός Bluetooth',
+  'cast.settingsSection': 'Home Assistant',
   'cast.haUrlLabel': 'Διεύθυνση Home Assistant',
-  'cast.haUrlPlaceholder': 'http://192.168.100.22:8123',
+  'cast.haUrlPlaceholder': 'http://homeassistant.local:8123',
   'cast.haTokenLabel': 'Token πρόσβασης',
   'cast.haTokenPlaceholder': 'Long-Lived Access Token',
   'cast.showToken': 'Εμφάνιση token',
@@ -279,7 +279,7 @@ export default {
   'cast.statusLabel': 'Κατάσταση',
   'cast.statusNotTested': 'Δεν έχει ελεγχθεί',
   'cast.statusConnectedBtOk': 'Συνδεδεμένο · Bluetooth OK',
-  'cast.statusConnectedBtOff': 'Συνδεδεμένο · H30 εκτός Bluetooth',
+  'cast.statusConnectedBtOff': 'Συνδεδεμένο · Home Theater εκτός Bluetooth',
   'cast.saveAndTest': 'Δοκιμή σύνδεσης & Αποθήκευση',
   'cast.testing': 'Έλεγχος σύνδεσης…',
   'cast.tokenHint': 'Χρειάζεται Long-Lived Access Token από το προφίλ σου στο Home Assistant.',

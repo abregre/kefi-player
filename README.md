@@ -39,7 +39,7 @@ The web layer is plain **JavaScript, not TypeScript** — deliberate: simple, fa
 - **Degrades instead of stalling.** A deleted or unreadable file is skipped, reported
   in the UI, and the queue moves on.
 
-Deliberately **not** in this version: sleep timer, playback speed, streaming, or any network use at all.
+Deliberately **not** in this version: sleep timer and playback speed.
 
 ## Requirements
 
@@ -69,11 +69,12 @@ Deliberately **not** in this version: sleep timer, playback speed, streaming, or
 
 ## Permission model
 
-The app asks for exactly one runtime permission: **`READ_MEDIA_AUDIO`** on Android 13+,
-falling back to `READ_EXTERNAL_STORAGE` (`maxSdkVersion="32"`) below it. Nothing else
-is read, and nothing leaves the device: the app operates entirely offline.
-`POST_NOTIFICATIONS` is declared for the playback notification, and
-`FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_MEDIA_PLAYBACK` for the foreground playback service.
+The app asks for one runtime permission: **`READ_MEDIA_AUDIO`** on Android 13+,
+falling back to `READ_EXTERNAL_STORAGE` (`maxSdkVersion="32"`) below it. Nothing leaves
+the device by default. `POST_NOTIFICATIONS` is declared for the playback notifications,
+`FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_MEDIA_PLAYBACK` for foreground playback, and
+`INTERNET` / `ACCESS_NETWORK_STATE` / `ACCESS_WIFI_STATE` for optional network features
+that stay off until you set them up.
 
 The Library screen renders three distinct states rather than a blank list:
 
@@ -216,8 +217,6 @@ anything before it by design.
 Named here so the next piece of work starts from a written baseline:
 
 1. **Sleep timer and playback speed.**
-
-An equalizer was considered and explicitly declined.
 
 ## Release signing
 
