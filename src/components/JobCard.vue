@@ -1,7 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import { useI18n } from '../i18n'
-import { formatBytes, formatEta } from '../utils/format'
+import { downloadErrorText, formatBytes, formatEta } from '../utils/format'
 
 const props = defineProps({
   job: { type: Object, required: true },
@@ -96,7 +96,7 @@ const statusLabel = computed(() => {
       <div v-else class="progress-fill indeterminate" />
     </div>
 
-    <p v-if="job.error" class="error-line">{{ job.error }}</p>
+    <p v-if="job.error" class="error-line">{{ downloadErrorText(t, job.code, job.error) }}</p>
   </article>
 </template>
 

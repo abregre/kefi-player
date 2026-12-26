@@ -1,5 +1,6 @@
 package com.kefi.player
 
+import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
 import android.media.MediaScannerConnection
@@ -22,7 +23,7 @@ object MediaStoreExporter {
     private val ILLEGAL_FILENAME_CHARS = Regex("[\\\\/:*?\"<>|]")
     private val WHITESPACE_RUN = Regex("\\s+")
 
-    data class Exported(val uri: String, val displayName: String, val size: Long)
+    data class Exported(val uri: String, val displayName: String, val size: Long, val path: String)
 
     fun exportMp3(context: Context, source: File, title: String): Exported {
         val displayName = "${sanitize(title)}.mp3"
@@ -37,10 +38,12 @@ object MediaStoreExporter {
         val resolver = context.contentResolver
         val collection = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
 
+        val relativeDir = "${Environment.DIRECTORY_MUSIC}/$ALBUM_DIR"
+
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
             put(MediaStore.MediaColumns.MIME_TYPE, "audio/mpeg")
-            put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/$ALBUM_DIR")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, relativeDir)
             put(MediaStore.Audio.AudioColumns.IS_MUSIC, 1)
             // Hides the row from music players until the bytes are actually there.
             put(MediaStore.MediaColumns.IS_PENDING, 1)
@@ -63,7 +66,28 @@ object MediaStoreExporter {
             throw t
         }
 
-        return Exported(uri.toString(), displayName, source.length())
+        val (savedName, savedDir) = runCatching { savedLocation(resolver, uri) }.getOrNull()
+            ?: (displayName to relativeDir)
+
+        return Exported(uri.toString(), savedName, source.length(), pathOf(savedDir, savedName))
+    }
+
+    private fun savedLocation(resolver: ContentResolver, uri: Uri): Pair<String, String>? {
+        val projection = arrayOf(
+            MediaStore.MediaColumns.DISPLAY_NAME,
+            MediaStore.MediaColumns.RELATIVE_PATH,
+        )
+        return resolver.query(uri, projection, null, null, null)?.use { cursor ->
+            if (!cursor.moveToFirst()) return@use null
+            val name = cursor.getString(0)
+            val dir = cursor.getString(1)
+            if (name == null || dir == null) null else name to dir
+        }
+    }
+
+    private fun pathOf(dir: String, displayName: String): String {
+        val folder = dir.trim('/')
+        return if (folder.isEmpty()) displayName else "$folder/$displayName"
     }
 
     private fun exportViaLegacyFile(context: Context, source: File, displayName: String): Exported {
@@ -80,7 +104,12 @@ object MediaStoreExporter {
         // Pre-Q there is no MediaStore insert, so nudge the scanner to index it.
         MediaScannerConnection.scanFile(context, arrayOf(target.absolutePath), arrayOf("audio/mpeg"), null)
 
-        return Exported(Uri.fromFile(target).toString(), target.name, target.length())
+        return Exported(
+            Uri.fromFile(target).toString(),
+            target.name,
+            target.length(),
+            pathOf("${Environment.DIRECTORY_MUSIC}/$ALBUM_DIR", target.name),
+        )
     }
 
     /** MediaStore de-duplicates names itself on Q+; pre-Q we have to do it. */

@@ -61,6 +61,9 @@ interface LibraryDao {
     @Insert
     suspend fun insertPlaylist(playlist: Playlist): Long
 
+    @Query("SELECT id FROM playlists WHERE name = :name ORDER BY createdAt ASC LIMIT 1")
+    suspend fun findPlaylistId(name: String): Long?
+
     /** Renames the playlist with the given id. A no-op if no such id exists. */
     @Query("UPDATE playlists SET name = :name WHERE id = :id")
     suspend fun renamePlaylist(id: Long, name: String)

@@ -13,6 +13,7 @@ import { usePlaylists } from '../composables/usePlaylists'
 import { useTrackMenu } from '../composables/useTrackMenu'
 import { useListMode } from '../composables/useListMode'
 import { useAppUpdate } from '../composables/useAppUpdate'
+import { useDownloads } from '../composables/useDownloads'
 import { sortSheetOpen } from '../views/LibraryView.vue'
 
 // `usePlaylists()` is a plain function (no lifecycle hooks), so calling it here — outside
@@ -25,6 +26,7 @@ const { playlists } = usePlaylists()
 const { isOpen: trackMenuOpen, closeTrackMenu } = useTrackMenu()
 const { mode: listMode, sheetOpen: selectionSheetOpen, exitListMode } = useListMode()
 const { sheetOpen: updateSheetOpen, closeSheet: closeUpdateSheet } = useAppUpdate()
+const { listSheetOpen } = useDownloads()
 
 /**
  * Hash history, not web history: Capacitor serves the bundle from a local origin
@@ -77,6 +79,10 @@ export function wireHardwareBack() {
   CapacitorApp.addListener('backButton', () => {
     if (updateSheetOpen.value) {
       closeUpdateSheet()
+      return
+    }
+    if (listSheetOpen.value) {
+      listSheetOpen.value = false
       return
     }
     if (trackMenuOpen.value) {

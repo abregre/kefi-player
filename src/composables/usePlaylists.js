@@ -250,10 +250,8 @@ function isFavorite(track) {
 
 async function cleanMissingFromPlaylist(id, paths) {
   try {
-    await Player.reorderPlaylist({ id, paths })
-    playlists.value = playlists.value.map((playlist) =>
-      playlist.id === id ? { ...playlist, count: paths.length } : playlist,
-    )
+    const { playlists: updated } = await Player.removeFromPlaylist({ id, paths })
+    playlists.value = updated
     errorMessage.value = ''
   } catch (err) {
     errorMessage.value = messageOf(err)

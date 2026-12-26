@@ -1,11 +1,15 @@
-import { computed, readonly, ref } from 'vue'
+import { computed, readonly, ref, toRaw } from 'vue'
 import { Ytdlp } from '../plugins/ytdlp'
+import { useLibrary } from './useLibrary'
+import { usePlaylists } from './usePlaylists'
 
 /**
  * @typedef {import('../plugins/ytdlp').Bitrate} Bitrate
  * @typedef {import('../plugins/ytdlp').StorageLocationInfo} StorageLocationInfo
  * @typedef {import('../plugins/ytdlp').VideoInfo} VideoInfo
  * @typedef {import('../plugins/ytdlp').DownloadResult} DownloadResult
+ * @typedef {import('../plugins/ytdlp').ListInfo} ListInfo
+ * @typedef {import('../plugins/ytdlp').ListTrack} ListTrack
  */
 
 /**
@@ -23,6 +27,7 @@ import { Ytdlp } from '../plugins/ytdlp'
  * @property {number} etaSeconds
  * @property {number} [durationSeconds] Source media duration, used by the native conversion meter.
  * @property {string} [error]
+ * @property {string} [code]
  * @property {string} [displayName]
  * @property {number} [size]
  * @property {string} [uri] content:// (or FileProvider) URI of the saved file, for playback.
@@ -30,12 +35,31 @@ import { Ytdlp } from '../plugins/ytdlp'
  * @property {string} [line] Latest raw yt-dlp line, shown in the detail row.
  */
 
+/**
+ * @typedef {Job & { position: number }} ListItem
+ */
+
+/**
+ * @typedef {Object} ListJob
+ * @property {string} id
+ * @property {'list'} kind
+ * @property {string} title
+ * @property {string | null} thumbnail
+ * @property {Bitrate} bitrate
+ * @property {ListItem[]} items
+ * @property {number | null} playlistId
+ */
+
 // Module-level state: declared OUTSIDE the exported function so every component that
 // mounts the (hidden) downloader tab shares one instance instead of each
 // `useDownloads()` call getting its own private copy. Mirrors
 // `src/composables/usePlayer.js:12-35`.
-/** @type {import('vue').Ref<Job[]>} */
+/** @type {import('vue').Ref<Array<Job | ListJob>>} */
 const jobs = ref([])
+const listSheetOpen = ref(false)
+/** @type {Set<string>} */
+const unsettledLists = new Set()
+let libraryRefresh = Promise.resolve()
 const engineVersion = ref('')
 const isPreparing = ref(false)
 const engineError = ref('')
@@ -74,7 +98,23 @@ let listenersReady = false
  * @returns {Job | undefined}
  */
 function findJob(id) {
-  return jobs.value.find((job) => job.id === id)
+  return jobs.value.flatMap((job) => (job.kind === 'list' ? job.items : [job])).find((job) => job.id === id)
+}
+
+/**
+ * @param {string} listId
+ * @returns {ListJob | undefined}
+ */
+function findList(listId) {
+  return jobs.value.find((job) => job.kind === 'list' && job.id === listId)
+}
+
+/**
+ * @param {string} itemId
+ * @returns {ListJob | undefined}
+ */
+function findOwner(itemId) {
+  return jobs.value.find((job) => job.kind === 'list' && job.items.some((item) => item.id === itemId))
 }
 
 /**
@@ -83,6 +123,57 @@ function findJob(id) {
  */
 function isActive(status) {
   return status === 'queued' || status === 'downloading' || status === 'converting'
+}
+
+function refreshLibrary() {
+  libraryRefresh = libraryRefresh.then(async () => {
+    const library = useLibrary()
+    await library.load()
+    await library.reload()
+    await usePlaylists().initializePlaylists()
+  })
+}
+
+/** @param {string} itemId */
+function settleOwner(itemId) {
+  const list = findOwner(itemId)
+  if (!list || !unsettledLists.has(list.id) || list.items.some((item) => isActive(item.status))) return
+  unsettledLists.delete(list.id)
+  if (list.items.some((item) => item.status === 'done')) refreshLibrary()
+}
+
+/**
+ * @param {Job} job
+ * @param {Bitrate} bitrate
+ * @param {{ id: string, name: string, position: number }} [list]
+ * @returns {Promise<void>}
+ */
+async function runDownload(job, bitrate, list) {
+  const { id, url, durationSeconds = 0 } = job
+  try {
+    await Ytdlp.download({
+      url,
+      jobId: id,
+      bitrate,
+      durationSeconds,
+      embedThumbnail: true,
+      ...(list && { list }),
+    })
+    // Terminal state is applied by the 'completed' listener.
+  } catch (err) {
+    // The 'failed'/'cancelled' listeners normally cover this. This catch is for
+    // rejections that never emit an event, such as argument validation.
+    const current = findJob(id)
+    if (!current || !isActive(current.status)) return
+    if (err?.code === 'CANCELLED') {
+      current.status = 'cancelled'
+    } else {
+      current.status = 'failed'
+      current.error = errorMessage(err)
+      current.code = err?.code
+    }
+    settleOwner(id)
+  }
 }
 
 /**
@@ -133,6 +224,11 @@ async function attachListeners() {
   await Ytdlp.addListener('completed', (event) => {
     const job = findJob(event.jobId)
     if (!job) return
+    const list = findOwner(job.id)
+    if (list) {
+      if (job.status !== 'done') unsettledLists.add(list.id)
+      if (event.playlistId != null) list.playlistId = event.playlistId
+    }
     job.status = 'done'
     job.progress = 100
     job.displayName = event.displayName
@@ -140,6 +236,7 @@ async function attachListeners() {
     job.uri = event.uri
     job.location = event.location
     job.title = event.title || job.title
+    settleOwner(job.id)
   })
 
   await Ytdlp.addListener('failed', (event) => {
@@ -150,12 +247,15 @@ async function attachListeners() {
     if (!job || !isActive(job.status)) return
     job.status = 'failed'
     job.error = event.error
+    job.code = event.code
+    settleOwner(job.id)
   })
 
   await Ytdlp.addListener('cancelled', (event) => {
     const job = findJob(event.jobId)
     if (!job || !isActive(job.status)) return
     job.status = 'cancelled'
+    settleOwner(job.id)
   })
 }
 
@@ -252,24 +352,105 @@ export function useDownloads() {
       etaSeconds: 0,
     })
 
-    try {
-      await Ytdlp.download({
-        url,
-        jobId: id,
-        bitrate,
-        durationSeconds: info?.duration ?? 0,
-        embedThumbnail: true,
-      })
-      // Terminal state is applied by the 'completed' listener.
-    } catch (err) {
-      // The 'failed'/'cancelled' listeners normally cover this. This catch is for
-      // rejections that never emit an event, such as argument validation.
-      const job = findJob(id)
-      if (job && isActive(job.status)) {
-        job.status = 'failed'
-        job.error = errorMessage(err)
-      }
+    await runDownload(findJob(id), bitrate)
+  }
+
+  /**
+   * @param {string} url
+   * @returns {Promise<ListInfo>}
+   */
+  async function lookupList(url) {
+    return Ytdlp.getList({ url })
+  }
+
+  /**
+   * @param {ListInfo} list
+   * @param {ListTrack[]} tracks
+   * @param {Bitrate} bitrate
+   * @returns {Promise<void>}
+   */
+  async function startList(list, tracks, bitrate) {
+    const id = crypto.randomUUID()
+    const originals = list.tracks.map((track) => toRaw(track))
+    jobs.value.unshift({
+      id,
+      kind: 'list',
+      title: list.title,
+      thumbnail: list.thumbnail,
+      bitrate,
+      items: tracks.map((track) => ({
+        id: crypto.randomUUID(),
+        url: track.url,
+        title: track.title,
+        thumbnail: track.thumbnail,
+        durationSeconds: track.duration,
+        position: originals.indexOf(toRaw(track)),
+        status: 'queued',
+        progress: 0,
+        etaSeconds: 0,
+      })),
+      playlistId: null,
+    })
+    unsettledLists.add(id)
+
+    await Promise.all(
+      findList(id).items.map((item) =>
+        runDownload(item, bitrate, { id, name: list.title, position: item.position }),
+      ),
+    )
+  }
+
+  /**
+   * @param {string} listId
+   * @param {string} itemId
+   * @returns {Promise<void>}
+   */
+  async function retry(listId, itemId) {
+    const list = findList(listId)
+    const item = list?.items.find((candidate) => candidate.id === itemId)
+    if (!item || (item.status !== 'failed' && item.status !== 'cancelled')) return
+    Object.assign(item, {
+      id: crypto.randomUUID(),
+      status: 'queued',
+      progress: 0,
+      etaSeconds: 0,
+      error: undefined,
+      code: undefined,
+      line: undefined,
+    })
+    unsettledLists.add(listId)
+    await runDownload(item, list.bitrate, { id: listId, name: list.title, position: item.position })
+  }
+
+  /**
+   * @param {string} id
+   * @returns {Promise<void>}
+   */
+  async function cancelList(id) {
+    const list = findList(id)
+    if (!list) return
+    for (const item of [...list.items].reverse()) {
+      if (isActive(item.status)) await cancel(item.id)
     }
+  }
+
+  /**
+   * @param {ListJob} list
+   * @returns {number}
+   */
+  function listProgress(list) {
+    const total = list.items.reduce((sum, { status, progress }) => {
+      if (status === 'queued') return sum
+      if (status === 'downloading') return sum + progress / 2
+      if (status === 'converting') return sum + 50 + progress / 2
+      return sum + 100
+    }, 0)
+    return total / list.items.length
+  }
+
+  /** @returns {Promise<void>} */
+  function waitForLibrary() {
+    return libraryRefresh
   }
 
   /**
@@ -281,6 +462,7 @@ export function useDownloads() {
     const job = findJob(id)
     if (job && isActive(job.status)) {
       job.status = 'cancelled'
+      settleOwner(id)
     }
   }
 
@@ -325,11 +507,23 @@ export function useDownloads() {
     updateCheckFailed: readonly(updateCheckFailed),
     engineError: readonly(engineError),
     storageLocation: readonly(storageLocation),
-    activeCount: computed(() => jobs.value.filter((job) => isActive(job.status)).length),
+    listSheetOpen,
+    activeCount: computed(
+      () =>
+        jobs.value.filter((job) =>
+          job.kind === 'list' ? job.items.some((item) => isActive(item.status)) : isActive(job.status),
+        ).length,
+    ),
     initialize,
     lookup,
     start,
+    lookupList,
+    startList,
+    retry,
     cancel,
+    cancelList,
+    listProgress,
+    waitForLibrary,
     remove,
     updateEngine,
     play,

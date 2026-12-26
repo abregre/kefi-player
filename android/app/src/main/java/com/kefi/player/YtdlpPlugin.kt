@@ -6,19 +6,30 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.core.content.FileProvider
+import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
+import com.kefi.player.library.LibraryDatabase
+import com.kefi.player.library.Playlist
+import com.kefi.player.library.PlaylistItem
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -30,7 +41,18 @@ import java.util.concurrent.atomic.AtomicBoolean
 @CapacitorPlugin(name = "Ytdlp")
 class YtdlpPlugin : Plugin() {
 
-    private val jobs = ConcurrentHashMap<String, Job>()
+    private companion object {
+        val downloadSlots = Semaphore(2)
+        val listMutex = Mutex()
+        val listTargets = HashMap<String, ListTarget>()
+        val jobs = ConcurrentHashMap<String, Job>()
+    }
+
+    private data class ListTarget(val playlistId: Long, val basePosition: Int)
+
+    private data class ListEntry(val id: String, val name: String, val position: Int)
+
+    private data class HumanError(val code: String, val message: String)
 
     override fun load() {
         // A share received while the app is already foregrounded produces no
@@ -94,6 +116,65 @@ class YtdlpPlugin : Plugin() {
         }
     }
 
+    @PluginMethod
+    fun getList(call: PluginCall) {
+        val url = call.getString("url")?.trim()
+        if (url.isNullOrEmpty()) {
+            call.reject("A url is required")
+            return
+        }
+
+        App.downloadScope.launch {
+            try {
+                App.ensureNativeToolsReady()
+                val request = YoutubeDLRequest(url).apply {
+                    addOption("--flat-playlist")
+                    addOption("-J")
+                    addOption("--no-warnings")
+                    addJsRuntime()
+                }
+                val list = JSONObject(YoutubeDL.getInstance().execute(request).out)
+                val entries = list.optJSONArray("entries")
+                if (entries == null) {
+                    call.reject("This playlist is unavailable.", "listUnavailable")
+                    return@launch
+                }
+
+                val tracks = JSArray()
+                for (index in 0 until entries.length()) {
+                    val entry = entries.optJSONObject(index) ?: continue
+                    val id = entry.stringOrNull("id") ?: continue
+                    tracks.put(JSObject().apply {
+                        put("id", id)
+                        put("url", "https://www.youtube.com/watch?v=$id")
+                        put("title", entry.stringOrNull("title") ?: "Untitled")
+                        put("duration", entry.optDouble("duration", 0.0))
+                        put("thumbnail", entry.thumbnailUrl() ?: JSONObject.NULL)
+                    })
+                }
+
+                call.resolve(JSObject().apply {
+                    put("id", list.stringOrNull("id") ?: "")
+                    put("title", list.stringOrNull("title") ?: "Untitled")
+                    put("thumbnail", list.thumbnailUrl() ?: JSONObject.NULL)
+                    put("tracks", tracks)
+                })
+            } catch (t: Throwable) {
+                call.rejectWith(humanError(t), t)
+            }
+        }
+    }
+
+    private fun JSONObject.stringOrNull(key: String): String? =
+        if (isNull(key)) null else optString(key).takeIf { it.isNotEmpty() }
+
+    private fun JSONObject.thumbnailUrl(): String? {
+        val thumbnails = optJSONArray("thumbnails") ?: return null
+        val all = (0 until thumbnails.length()).mapNotNull { thumbnails.optJSONObject(it) }
+        val chosen = all.firstOrNull { it.optInt("width") >= 160 } ?: all.lastOrNull()
+        return chosen?.stringOrNull("url")
+    }
+
     /**
      * Resolves with the finished file. Also emits `progress`, `completed`,
      * `failed` and `cancelled` events, so a UI that lost the promise (WebView
@@ -127,6 +208,13 @@ class YtdlpPlugin : Plugin() {
             return
         }
 
+        val listEntry = call.getObject("list")?.let {
+            val id = it.getString("id")
+            val name = it.getString("name")
+            val position = it.getInteger("position")
+            if (id == null || name == null || position == null) null else ListEntry(id, name, position)
+        }
+
         // LAZY so the job is registered before it can possibly finish and try to
         // remove itself from the map.
         val job = App.downloadScope.launch(start = CoroutineStart.LAZY) {
@@ -138,93 +226,104 @@ class YtdlpPlugin : Plugin() {
                 workDir.mkdirs()
                 DownloadService.start(context)
 
-                // YouTube refuses media URLs without a PO token. Minting runs a
-                // WebView and takes a few seconds, so it is cached and shared
-                // across downloads.
-                val resolvedArgs = resolveYoutubeArgs(url, ytArgs, usePoToken)
+                downloadSlots.withPermit {
+                    notifyProgress(jobId, 0f, 0L, "", "downloading")
+                    // YouTube refuses media URLs without a PO token. Minting runs a
+                    // WebView and takes a few seconds, so it is cached and shared
+                    // across downloads.
+                    val resolvedArgs = resolveYoutubeArgs(url, ytArgs, usePoToken)
 
-                // Fetch the title up front so the exported file is named after the
-                // video rather than the opaque job id.
-                val videoInfo = runCatching {
-                    YoutubeDL.getInstance().getInfo(singleVideo(url, resolvedArgs))
-                }.getOrNull()
-                val title = videoInfo?.title
-                // A caller may skip the visible lookup step. The native lookup above is
-                // then the fallback that keeps conversion progress measurable.
-                val conversionDurationSeconds = durationSeconds.takeIf { it > 0.0 }
-                    ?: (videoInfo?.duration?.toDouble() ?: 0.0)
+                    // Fetch the title up front so the exported file is named after the
+                    // video rather than the opaque job id.
+                    val videoInfo = runCatching {
+                        YoutubeDL.getInstance().getInfo(singleVideo(url, resolvedArgs))
+                    }.getOrNull()
+                    val title = videoInfo?.title
+                    // A caller may skip the visible lookup step. The native lookup above is
+                    // then the fallback that keeps conversion progress measurable.
+                    val conversionDurationSeconds = durationSeconds.takeIf { it > 0.0 }
+                        ?: (videoInfo?.duration?.toDouble() ?: 0.0)
 
-                val request = singleVideo(url, resolvedArgs).apply {
-                    addOption("-f", "bestaudio/best")
-                    addOption("-x")
-                    addOption("--audio-format", "mp3")
-                    addOption("--audio-quality", "${bitrate}K")
-                    addOption("--embed-metadata")
-                    if (embedThumbnail) addOption("--embed-thumbnail")
-                    addOption("--no-mtime")
-                    // YouTube intermittently 403s media URLs mid-transfer.
-                    // Retrying recovers many of those without user involvement.
-                    addOption("--retries", "10")
-                    addOption("--fragment-retries", "10")
-                    addOption("--extractor-retries", "3")
-                    if (verbose) addOption("-v")
-                    addOption("-o", File(workDir, "audio.%(ext)s").absolutePath)
-                }
+                    val request = singleVideo(url, resolvedArgs).apply {
+                        addOption("-f", "bestaudio/best")
+                        addOption("-x")
+                        addOption("--audio-format", "mp3")
+                        addOption("--audio-quality", "${bitrate}K")
+                        addOption("--embed-metadata")
+                        if (embedThumbnail) addOption("--embed-thumbnail")
+                        addOption("--no-mtime")
+                        // YouTube intermittently 403s media URLs mid-transfer.
+                        // Retrying recovers many of those without user involvement.
+                        addOption("--retries", "10")
+                        addOption("--fragment-retries", "10")
+                        addOption("--extractor-retries", "3")
+                        if (verbose) addOption("-v")
+                        addOption("-o", File(workDir, "audio.%(ext)s").absolutePath)
+                    }
 
-                YoutubeDL.getInstance().execute(request, jobId) { progress, etaSeconds, line ->
-                    if (line.contains("[ExtractAudio]") &&
-                        conversionStarted.compareAndSet(false, true)
-                    ) {
-                        conversionMonitor = launchConversionMonitor(
-                            jobId = jobId,
-                            workDir = workDir,
-                            durationSeconds = conversionDurationSeconds,
-                            bitrateKbps = bitrate.toIntOrNull() ?: 192,
+                    ensureActive()
+                    YoutubeDL.getInstance().execute(request, jobId) { progress, etaSeconds, line ->
+                        if (line.contains("[ExtractAudio]") &&
+                            conversionStarted.compareAndSet(false, true)
+                        ) {
+                            conversionMonitor = launchConversionMonitor(
+                                jobId = jobId,
+                                workDir = workDir,
+                                durationSeconds = conversionDurationSeconds,
+                                bitrateKbps = bitrate.toIntOrNull() ?: 192,
+                            )
+                        }
+                        notifyProgress(
+                            jobId,
+                            progress.coerceIn(0f, 100f),
+                            etaSeconds,
+                            line,
+                            if (conversionStarted.get()) "converting" else "downloading",
                         )
                     }
-                    notifyListeners("progress", JSObject().apply {
-                        put("jobId", jobId)
-                        put("progress", progress.coerceIn(0f, 100f))
-                        put("etaSeconds", etaSeconds)
-                        put("line", line)
-                        put("phase", if (conversionStarted.get()) "converting" else "downloading")
-                        put("measured", false)
-                    })
+
+                    val mp3 = workDir.listFiles()?.firstOrNull { it.extension.equals("mp3", true) }
+                        ?: throw IllegalStateException("yt-dlp finished but produced no mp3 file")
+
+                    ensureActive()
+                    withContext(NonCancellable) {
+                        val exported = StorageExporter.export(
+                            context, mp3, title ?: mp3.nameWithoutExtension
+                        )
+                        val playlistId = listEntry?.let { addToList(it, exported.path) }
+
+                        val payload = JSObject().apply {
+                            put("jobId", jobId)
+                            put("uri", exported.uri)
+                            put("displayName", exported.displayName)
+                            put("size", exported.size)
+                            put("location", exported.location)
+                            put("title", title ?: exported.displayName)
+                            playlistId?.let { put("playlistId", it) }
+                        }
+                        notifyListeners("completed", payload)
+                        call.resolve(payload)
+                    }
                 }
-
-                val mp3 = workDir.listFiles()?.firstOrNull { it.extension.equals("mp3", true) }
-                    ?: throw IllegalStateException("yt-dlp finished but produced no mp3 file")
-
-                val exported = StorageExporter.export(
-                    context, mp3, title ?: mp3.nameWithoutExtension
-                )
-
-                val payload = JSObject().apply {
-                    put("jobId", jobId)
-                    put("uri", exported.uri)
-                    put("displayName", exported.displayName)
-                    put("size", exported.size)
-                    put("location", exported.location)
-                    put("title", title ?: exported.displayName)
-                }
-                notifyListeners("completed", payload)
-                call.resolve(payload)
-            } catch (e: CancellationException) {
-                notifyListeners("cancelled", JSObject().apply { put("jobId", jobId) })
-                call.reject("Download cancelled", "CANCELLED")
-                throw e
             } catch (t: Throwable) {
-                // A 403 here usually means the PO token was rejected or aged out,
-                // so discard it rather than reusing it on the next attempt.
-                if (t.message?.contains("403") == true) {
-                    PoTokenGenerator.invalidate()
+                if (t is CancellationException || t is YoutubeDL.CanceledException || !isActive) {
+                    notifyListeners("cancelled", JSObject().apply { put("jobId", jobId) })
+                    call.reject("Download cancelled", "CANCELLED")
+                    if (t is CancellationException) throw t
+                } else {
+                    // A 403 here usually means the PO token was rejected or aged out,
+                    // so discard it rather than reusing it on the next attempt.
+                    if (t.message?.contains("403") == true) {
+                        PoTokenGenerator.invalidate()
+                    }
+                    val error = humanError(t)
+                    notifyListeners("failed", JSObject().apply {
+                        put("jobId", jobId)
+                        put("error", error.message)
+                        put("code", error.code)
+                    })
+                    call.rejectWith(error, t)
                 }
-                val message = humanError(t)
-                notifyListeners("failed", JSObject().apply {
-                    put("jobId", jobId)
-                    put("error", message)
-                })
-                call.rejectWith(message, t)
             } finally {
                 conversionMonitor?.cancel()
                 workDir.deleteRecursively()
@@ -235,6 +334,46 @@ class YtdlpPlugin : Plugin() {
 
         jobs[jobId] = job
         job.start()
+    }
+
+    private fun notifyProgress(
+        jobId: String,
+        progress: Float,
+        etaSeconds: Long,
+        line: String,
+        phase: String,
+    ) {
+        notifyListeners("progress", JSObject().apply {
+            put("jobId", jobId)
+            put("progress", progress)
+            put("etaSeconds", etaSeconds)
+            put("line", line)
+            put("phase", phase)
+            put("measured", false)
+        })
+    }
+
+    private suspend fun addToList(entry: ListEntry, path: String): Long? = listMutex.withLock {
+        runCatching {
+            val dao = LibraryDatabase.getInstance(context).libraryDao()
+            val target = listTargets[entry.id] ?: run {
+                val name = entry.name.trim()
+                val playlistId = dao.findPlaylistId(name)
+                    ?: dao.insertPlaylist(Playlist(name = name, createdAt = System.currentTimeMillis()))
+                ListTarget(playlistId, (dao.maxPosition(playlistId) ?: -1) + 1)
+                    .also { listTargets[entry.id] = it }
+            }
+            dao.insertItems(
+                listOf(
+                    PlaylistItem(
+                        playlistId = target.playlistId,
+                        path = path,
+                        position = target.basePosition + entry.position,
+                    )
+                )
+            )
+            target.playlistId
+        }.getOrNull()
     }
 
     /**
@@ -436,12 +575,12 @@ class YtdlpPlugin : Plugin() {
             return
         }
 
-        // Kill the native process first — cancelling only the coroutine would
+        jobs.remove(jobId)?.cancel()
+        // Kill the native process too — cancelling only the coroutine would
         // leave yt-dlp running to completion in the background.
         val killed = runCatching {
             YoutubeDL.getInstance().destroyProcessById(jobId)
         }.getOrDefault(false)
-        jobs.remove(jobId)?.cancel()
 
         call.resolve(JSObject().apply { put("cancelled", killed) })
     }
@@ -462,7 +601,7 @@ class YtdlpPlugin : Plugin() {
                     put("version", YoutubeDL.getInstance().version(context) ?: "bundled")
                 })
             } catch (t: Throwable) {
-                call.rejectWith(humanError(t), t)
+                call.rejectWith(humanError(t).message, t)
             }
         }
     }
@@ -500,6 +639,10 @@ class YtdlpPlugin : Plugin() {
      */
     private fun PluginCall.rejectWith(message: String, cause: Throwable) {
         reject(message, cause as? Exception ?: Exception(cause))
+    }
+
+    private fun PluginCall.rejectWith(error: HumanError, cause: Throwable) {
+        reject(error.message, error.code, cause as? Exception ?: Exception(cause))
     }
 
     /**
@@ -553,15 +696,7 @@ class YtdlpPlugin : Plugin() {
             addOption("--no-playlist")
             addOption("--no-warnings")
 
-            // yt-dlp needs a JavaScript runtime to solve YouTube's signature
-            // challenges. Without one, the web client's formats are skipped and
-            // extraction fails with "Requested format is not available". The
-            // library ships QuickJS as libqjs.so, but yt-dlp only auto-enables
-            // deno, so it has to be pointed at the binary explicitly.
-            val quickJs = File(context.applicationInfo.nativeLibraryDir, "libqjs.so")
-            if (quickJs.canExecute()) {
-                addOption("--js-runtimes", "quickjs:${quickJs.absolutePath}")
-            }
+            addJsRuntime()
 
             val extractorArgs = buildList {
                 args.playerClient?.takeIf { it.isNotBlank() }?.let { add("player_client=$it") }
@@ -573,34 +708,58 @@ class YtdlpPlugin : Plugin() {
             }
         }
 
+    private fun YoutubeDLRequest.addJsRuntime() {
+        // yt-dlp needs a JavaScript runtime to solve YouTube's signature
+        // challenges. Without one, the web client's formats are skipped and
+        // extraction fails with "Requested format is not available". The
+        // library ships QuickJS as libqjs.so, but yt-dlp only auto-enables
+        // deno, so it has to be pointed at the binary explicitly.
+        val quickJs = File(context.applicationInfo.nativeLibraryDir, "libqjs.so")
+        if (quickJs.canExecute()) {
+            addOption("--js-runtimes", "quickjs:${quickJs.absolutePath}")
+        }
+    }
+
     /**
      * yt-dlp failures arrive as a wall of Python traceback. Pull out the parts a
      * user can act on and keep the rest for the log view.
      */
-    private fun humanError(t: Throwable): String {
-        val raw = t.message ?: return "Download failed"
+    private fun humanError(t: Throwable): HumanError {
+        val unknown = HumanError("unknown", "Download failed")
+        val raw = t.message ?: return unknown
         return when {
-            raw.contains("Video unavailable", true) ->
-                "This video is unavailable."
+            raw.contains("playlist does not exist", true) ||
+                raw.contains("playlist type is unviewable", true) ||
+                raw.contains("does the playlist exist", true) ->
+                HumanError("listUnavailable", "This playlist is unavailable.")
+            raw.contains("Video unavailable", true) ||
+                raw.contains("video is not available", true) ||
+                raw.contains("video has been removed", true) ||
+                raw.contains("video is no longer available", true) ->
+                HumanError("unavailable", "This track is unavailable.")
             raw.contains("Private video", true) ->
-                "This video is private."
+                HumanError("private", "This track is private.")
             raw.contains("members-only", true) ->
-                "This video is members-only."
+                HumanError("membersOnly", "This track is members-only.")
             raw.contains("age", true) && raw.contains("confirm", true) ->
-                "This video is age-restricted and needs a signed-in account."
+                HumanError("ageRestricted", "This track is age-restricted and needs a signed-in account.")
             raw.contains("Sign in to confirm", true) ->
-                "YouTube is asking for sign-in (bot check). Try again later."
+                HumanError("botCheck", "YouTube is asking for sign-in (bot check). Try again later.")
             raw.contains("Unable to download webpage", true) ||
-                raw.contains("Temporary failure in name resolution", true) ->
-                "No network connection."
+                raw.contains("Temporary failure in name resolution", true) ||
+                raw.contains("Failed to resolve '", true) ||
+                raw.contains("No address associated with hostname", true) ||
+                raw.contains("Network is unreachable", true) ->
+                HumanError("offline", "No network connection.")
             raw.contains("is not a valid URL", true) || raw.contains("Unsupported URL", true) ->
-                "That does not look like a supported video link."
+                HumanError("unsupported", "That does not look like a supported link.")
             else -> raw.lineSequence()
                 .map { it.trim() }
                 .lastOrNull { it.startsWith("ERROR:") }
                 ?.removePrefix("ERROR:")
                 ?.trim()
-                ?: "Download failed"
+                ?.let { unknown.copy(message = it) }
+                ?: unknown
         }
     }
 }

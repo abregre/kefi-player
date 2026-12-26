@@ -38,6 +38,10 @@ class DownloadService : Service() {
         return START_NOT_STICKY
     }
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        stopSelf()
+    }
+
     companion object {
         private const val CHANNEL_ID = "downloads"
 
@@ -72,10 +76,9 @@ class DownloadService : Service() {
         private fun ensureChannel(context: Context) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
             val manager = context.getSystemService(NotificationManager::class.java) ?: return
-            if (manager.getNotificationChannel(CHANNEL_ID) != null) return
             manager.createNotificationChannel(
                 NotificationChannel(CHANNEL_ID, "Downloads", NotificationManager.IMPORTANCE_LOW).apply {
-                    description = "Shown while a video is being converted to MP3"
+                    description = "Shown while music is being converted to MP3"
                     setShowBadge(false)
                 }
             )

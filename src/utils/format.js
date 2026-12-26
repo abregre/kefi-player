@@ -80,3 +80,35 @@ export function looksLikeUrl(value) {
 export function looksLikeYoutube(value) {
   return YOUTUBE_URL.test(value.trim())
 }
+
+/** @param {(key: string) => string} t @param {string} [code] @param {string} [message] @returns {string} */
+export function downloadErrorText(t, code, message) {
+  const key = `downloader.error.${code}`
+  const text = t(key)
+  return text !== key ? text : (!/video/i.test(message) && message) || t('downloader.job.status.failed')
+}
+
+/** @param {string} url @returns {string | null} */
+export function playlistIdOf(url) {
+  if (!looksLikeYoutube(url)) return null
+  try {
+    const id = new URL(url.trim()).searchParams.get('list')
+    if (!id || (id.startsWith('RD') && !id.startsWith('RDCLAK'))) return null
+    return id
+  } catch {
+    return null
+  }
+}
+
+/** @param {string} url @returns {boolean} */
+export function hasTrack(url) {
+  if (!looksLikeYoutube(url)) return false
+  try {
+    const { hostname, pathname, searchParams } = new URL(url.trim())
+    if (searchParams.get('v')) return true
+    if (hostname === 'youtu.be' || hostname === 'www.youtu.be') return pathname.length > 1
+    return /^\/(?:shorts|live)\/[^/]+/.test(pathname)
+  } catch {
+    return false
+  }
+}

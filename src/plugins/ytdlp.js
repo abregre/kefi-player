@@ -15,6 +15,28 @@ import { registerPlugin } from '@capacitor/core'
  */
 
 /**
+ * @typedef {Object} ListTrack
+ * @property {string} id
+ * @property {string} url
+ * @property {string} title
+ * @property {number} duration 0 when the entry is unavailable.
+ * @property {string | null} thumbnail
+ */
+
+/**
+ * @typedef {Object} ListInfo
+ * @property {string} id
+ * @property {string} title
+ * @property {string | null} thumbnail
+ * @property {ListTrack[]} tracks Every entry, in YouTube order.
+ */
+
+/**
+ * @typedef {'unavailable' | 'private' | 'membersOnly' | 'ageRestricted' | 'botCheck' | 'offline'
+ *   | 'unsupported' | 'listUnavailable' | 'unknown'} ErrorCode
+ */
+
+/**
  * YouTube requires a PO token for media URLs. Extraction (title, duration) works without
  * one, but the actual transfer returns HTTP 403. yt-dlp cannot generate a token itself,
  * so it has to be supplied here.
@@ -41,8 +63,10 @@ import { registerPlugin } from '@capacitor/core'
  *   bitrate?: Bitrate,
  *   durationSeconds?: number,
  *   embedThumbnail?: boolean,
+ *   list?: { id: string, name: string, position: number },
  * }} DownloadOptions
  * `jobId` — supply your own so you can cancel it later; otherwise the native side makes one.
+ * `list.id` is a random per-batch id; `list.position` is the 0-based index in the original list.
  */
 
 /**
@@ -53,6 +77,7 @@ import { registerPlugin } from '@capacitor/core'
  * @property {number} size
  * @property {string} title
  * @property {string} location Human-readable folder it was saved to, e.g. "Music/YTMP3".
+ * @property {number} [playlistId] Kefi playlist the track was added to, when `list` was given.
  */
 
 /**
@@ -80,6 +105,7 @@ import { registerPlugin } from '@capacitor/core'
  * @typedef {Object} FailurePayload
  * @property {string} jobId
  * @property {string} error
+ * @property {ErrorCode} code
  */
 
 /**
@@ -87,6 +113,7 @@ import { registerPlugin } from '@capacitor/core'
  * @property {() => Promise<{ ready: boolean, version: string }>} prepare
  *   Unpacks the bundled yt-dlp/ffmpeg. Slow only on first launch.
  * @property {(options: { url: string } & YoutubeAuthOptions) => Promise<VideoInfo>} getInfo
+ * @property {(options: { url: string }) => Promise<ListInfo>} getList
  * @property {(options: DownloadOptions) => Promise<DownloadResult>} download
  *   Both RESOLVES with the completion payload AND EMITS a `completed` event carrying the
  *   same payload — the composable listens to the event; the resolve is a fallback.
@@ -132,8 +159,10 @@ import { registerPlugin } from '@capacitor/core'
  *   `consumeSharedUrl()` to collect it.
  */
 
+let webPlugin
+
 /** @type {YtdlpPlugin} */
 export const Ytdlp = registerPlugin('Ytdlp', {
   // Lets `npm run dev` work in a desktop browser, where there is no native side.
-  web: () => import('./ytdlp.web').then((m) => new m.YtdlpWeb()),
+  web: () => (webPlugin ??= import('./ytdlp.web').then((m) => new m.YtdlpWeb())),
 })

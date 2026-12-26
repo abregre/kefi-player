@@ -1,11 +1,20 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from '../i18n'
 import { useDownloads } from '../composables/useDownloads'
 import { Ytdlp } from '../plugins/ytdlp'
-import { formatDuration, looksLikeUrl, looksLikeYoutube } from '../utils/format'
+import {
+  downloadErrorText,
+  formatDuration,
+  hasTrack,
+  looksLikeUrl,
+  looksLikeYoutube,
+  playlistIdOf,
+} from '../utils/format'
 import JobCard from '../components/JobCard.vue'
+import DownloadListCard from '../components/DownloadListCard.vue'
+import DownloadListSheet from '../components/DownloadListSheet.vue'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -29,6 +38,13 @@ const {
   remove,
   updateEngine,
   play,
+  listSheetOpen,
+  lookupList,
+  startList,
+  cancelList,
+  retry,
+  listProgress,
+  waitForLibrary,
 } = useDownloads()
 
 const url = ref('')
@@ -37,6 +53,15 @@ const bitrate = ref('192')
 const isLookingUp = ref(false)
 const lookupError = ref('')
 const notice = ref('')
+const list = shallowRef(null)
+const selected = ref(new Set())
+const isReadingList = ref(false)
+let lookupRun = 0
+
+const isListOnly = computed(() => {
+  const value = url.value.trim()
+  return Boolean(playlistIdOf(value)) && !hasTrack(value)
+})
 
 const BITRATES = ['128', '192', '256', '320']
 
@@ -47,24 +72,104 @@ const BITRATES = ['128', '192', '256', '320']
  */
 const showUpdateButton = computed(() => updateAvailable.value || updateCheckFailed.value)
 
+function resetLookup() {
+  lookupRun += 1
+  info.value = null
+  list.value = null
+  selected.value = new Set()
+  isLookingUp.value = false
+  isReadingList.value = false
+  listSheetOpen.value = false
+}
+
+watch(url, resetLookup, { flush: 'sync' })
+
+function lookupErrorText(err) {
+  return downloadErrorText(t, err?.code, err?.message || t('downloader.lookup.error'))
+}
+
+function showList(result) {
+  list.value = result
+  selected.value = new Set(result.tracks.flatMap((track, index) => (track.duration > 0 ? [index] : [])))
+}
+
+async function lookupTrack(value, run) {
+  isLookingUp.value = true
+  try {
+    const result = await lookup(value)
+    if (run !== lookupRun) return
+    info.value = result
+  } catch (err) {
+    if (run !== lookupRun) return
+    lookupError.value = lookupErrorText(err)
+  }
+  isLookingUp.value = false
+}
+
+async function lookupListOnly(listUrl, run) {
+  isLookingUp.value = true
+  try {
+    const result = await lookupList(listUrl)
+    if (run !== lookupRun) return
+    if (result.tracks.length) {
+      showList(result)
+      listSheetOpen.value = true
+    } else {
+      lookupError.value = downloadErrorText(t, 'listUnavailable')
+    }
+  } catch (err) {
+    if (run !== lookupRun) return
+    lookupError.value = lookupErrorText(err)
+  }
+  isLookingUp.value = false
+}
+
+async function readList(listUrl, run) {
+  isReadingList.value = true
+  try {
+    const result = await lookupList(listUrl)
+    if (run !== lookupRun) return
+    if (result.tracks.length) showList(result)
+  } catch {
+    if (run !== lookupRun) return
+  }
+  isReadingList.value = false
+}
+
 async function handleLookup() {
   const value = url.value.trim()
+  resetLookup()
+  const run = lookupRun
   lookupError.value = ''
-  info.value = null
 
   if (!looksLikeUrl(value)) {
     lookupError.value = t('downloader.lookup.invalidUrl')
     return
   }
 
-  isLookingUp.value = true
-  try {
-    info.value = await lookup(value)
-  } catch (err) {
-    lookupError.value = err instanceof Error ? err.message : t('downloader.lookup.error')
-  } finally {
-    isLookingUp.value = false
+  const listId = playlistIdOf(value)
+  const listUrl = `https://www.youtube.com/playlist?list=${listId}`
+  if (listId && !hasTrack(value)) {
+    await lookupListOnly(listUrl, run)
+    return
   }
+
+  await lookupTrack(value, run)
+  if (listId && run === lookupRun) void readList(listUrl, run)
+}
+
+function handleListDownload() {
+  if (isPreparing.value) return
+  const source = list.value
+  const tracks = source.tracks.filter((track, index) => track.duration > 0 && selected.value.has(index))
+  url.value = ''
+  lookupError.value = ''
+  void startList(source, tracks, bitrate.value)
+}
+
+async function handleOpenList(job) {
+  await waitForLibrary()
+  await router.push({ name: 'playlist', params: { id: job.playlistId } })
 }
 
 async function handleDownload() {
@@ -129,6 +234,8 @@ async function applySharedUrl(shared) {
   await router.replace({ name: 'downloader', query: {} })
   await handleLookup()
 }
+
+onUnmounted(resetLookup)
 
 onMounted(async () => {
   // Unpacks yt-dlp/ffmpeg and, once a day, updates yt-dlp over the network. This tab
@@ -227,6 +334,19 @@ watch(() => route.query.sharedUrl, (shared) => {
         </div>
       </div>
 
+      <button v-if="list" type="button" class="more" @click="listSheetOpen = true">
+        <span class="two">
+          <b>{{ list.title }}</b>
+          <small>
+            {{ list.tracks.length === 1 ? t('downloader.list.rowOne') : t('downloader.list.row', { count: list.tracks.length }) }}
+          </small>
+        </span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m9 5 7 7-7 7" />
+        </svg>
+      </button>
+      <p v-else-if="isReadingList" class="hint">{{ t('downloader.list.loading') }}</p>
+
       <div class="field">
         <span class="field-label">{{ t('downloader.bitrate.label') }}</span>
         <div class="chips">
@@ -244,6 +364,7 @@ watch(() => route.query.sharedUrl, (shared) => {
       </div>
 
       <button
+        v-if="!isListOnly"
         type="button"
         class="primary-btn"
         :disabled="isPreparing || !url.trim()"
@@ -264,15 +385,35 @@ watch(() => route.query.sharedUrl, (shared) => {
         {{ t('downloader.jobs.empty', { location: storageLocation.label }) }}
       </p>
 
-      <JobCard
-        v-for="job in jobs"
-        :key="job.id"
-        :job="job"
-        @cancel="cancel(job.id)"
-        @remove="remove(job.id)"
-        @open="handlePlay(job)"
-      />
+      <template v-for="job in jobs" :key="job.id">
+        <DownloadListCard
+          v-if="job.kind === 'list'"
+          :list="job"
+          :progress="listProgress(job)"
+          @cancel="cancelList(job.id)"
+          @remove="remove(job.id)"
+          @retry="retry(job.id, $event)"
+          @open="handleOpenList(job)"
+        />
+        <JobCard
+          v-else
+          :job="job"
+          @cancel="cancel(job.id)"
+          @remove="remove(job.id)"
+          @open="handlePlay(job)"
+        />
+      </template>
     </section>
+
+    <DownloadListSheet
+      v-model:selected="selected"
+      v-model:bitrate="bitrate"
+      :open="listSheetOpen"
+      :list="list"
+      :disabled="isPreparing"
+      @close="listSheetOpen = false"
+      @download="handleListDownload"
+    />
   </section>
 </template>
 
@@ -448,6 +589,50 @@ button:disabled {
   border-color: var(--accent);
   color: var(--text);
   font-weight: 500;
+}
+
+.more {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.75rem 0.8rem;
+  border-color: var(--border);
+  border-radius: 0.75rem;
+  background: transparent;
+  color: var(--text);
+}
+
+.more svg {
+  width: 1.1rem;
+  height: 1.1rem;
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.two {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 0.2rem;
+  text-align: left;
+}
+
+.two b {
+  font-size: 0.9rem;
+  font-weight: 500;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.two small {
+  font-size: 0.76rem;
+  color: var(--text-muted);
 }
 
 .preview {

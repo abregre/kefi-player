@@ -27,10 +27,11 @@ object StorageExporter {
         val size: Long,
         /** Human-readable destination, for the UI. */
         val location: String,
+        val path: String,
     )
 
     fun export(context: Context, source: File, title: String): Exported {
         val exported = MediaStoreExporter.exportMp3(context, source, title)
-        return Exported(exported.uri, exported.displayName, exported.size, DEFAULT_LABEL)
+        return Exported(exported.uri, exported.displayName, exported.size, DEFAULT_LABEL, exported.path)
     }
 }

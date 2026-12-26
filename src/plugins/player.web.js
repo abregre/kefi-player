@@ -1,68 +1,28 @@
 import { WebPlugin } from '@capacitor/core'
 
-/**
- * Browser stand-in for the native `Player` plugin. There is no Media3/MediaController
- * here, so it keeps a small in-memory snapshot and fakes plausible playback progress.
- * That is enough to build and style the whole UI with `npm run dev`, then verify for
- * real on a device.
- * @implements {import('./player').PlayerPlugin}
- */
-export class PlayerWeb extends WebPlugin {
-  /** @type {import('./player').PlayerSnapshot} */
-  state = {
-    mediaId: null,
-    uri: null,
-    title: null,
-    artist: null,
-    currentPosition: 0,
-    duration: 0,
-    isPlaying: false,
-    shuffleModeEnabled: false,
-    repeatMode: 'off',
-    queueLength: 0,
-    currentIndex: 0,
-  }
-
-  /** @type {ReturnType<typeof setInterval> | null} */
-  ticker = null
-
-  /** @type {string[]} Mock queue backing next()/previous(), mirrors setQueue's uris. */
-  queue = []
-
-  sound = {
-    equalizer: { enabled: false, preset: -1, bandLevels: [], ready: false, levelMinMb: null, levelMaxMb: null, bands: [], presets: [] },
-    volumeBooster: { enabled: false, gainMb: 0, maxGainMb: 600, ready: false },
-  }
-
+export const mockLibrary = {
   /**
-   * In-memory playlists, instance-level on this class (there is no Room here) — reset on every
-   * page reload, same as `state`/`queue` above. Seeded with one playlist holding
+   * In-memory playlists, module-level (there is no Room here) — reset on every
+   * page reload, same as `state`/`queue` on `PlayerWeb`. Seeded with one playlist holding
    * two of the three `listTracks` mock paths, so `npm run dev` and the offline QA suite have a
    * non-empty Playlists tab to render immediately.
    * @type {Array<{ id: number, name: string, paths: string[] }>}
    */
-  playlists = [
+  playlists: [
     {
       id: 1,
       name: 'Kefi Mix',
       paths: ['Music/kefi-qa/Aspri Mera.mp3', 'Music/kefi-qa/02 Zeibekiko.mp3'],
     },
-  ]
+  ],
 
   /** @type {number} Next id `createPlaylist` hands out; the seeded playlist already took `1`. */
-  nextPlaylistId = 2
-
-  /**
-   * Favourite paths. Seeded with the third mock track's path, so all three `listTracks` mocks
-   * are reachable through either the seed playlist or this favourite.
-   * @type {Set<string>}
-   */
-  favoritePaths = new Set(['Music/kefi-qa/vol2/Odi.mp3'])
+  nextPlaylistId: 2,
 
   /**
    * The three `listTracks` mock tracks, shaped exactly like the native `listTracks` payload.
    * Mixed Greek/Latin on purpose — the collation and search behaviour is the part a browser CAN
-   * exercise faithfully. Instance-level, mutable backing state, same as `queue`/`playlists`
+   * exercise faithfully. Module-level, mutable backing state, same as `playlists`
    * above — this used to be a fresh literal built inline inside `listTracks()` on every call,
    * which meant `deleteTracks` had nothing real to remove from and the "track disappeared" flow
    * could never actually happen in a browser. Now `deleteTracks` removes a matching entry from
@@ -70,7 +30,7 @@ export class PlayerWeb extends WebPlugin {
    * flow end to end, not just through a test-injected stub.
    * @type {import('./player').PlayerTrack[]}
    */
-  mockTracks = [
+  tracks: [
     {
       id: 1,
       uri: 'mock://1',
@@ -119,7 +79,56 @@ export class PlayerWeb extends WebPlugin {
       dateAdded: 1_700_000_000,
       mimeType: 'audio/mpeg',
     },
-  ]
+  ],
+}
+
+/**
+ * Browser stand-in for the native `Player` plugin. There is no Media3/MediaController
+ * here, so it keeps a small in-memory snapshot and fakes plausible playback progress.
+ * That is enough to build and style the whole UI with `npm run dev`, then verify for
+ * real on a device.
+ * @implements {import('./player').PlayerPlugin}
+ */
+export class PlayerWeb extends WebPlugin {
+  /** @type {import('./player').PlayerSnapshot} */
+  state = {
+    mediaId: null,
+    uri: null,
+    title: null,
+    artist: null,
+    currentPosition: 0,
+    duration: 0,
+    isPlaying: false,
+    shuffleModeEnabled: false,
+    repeatMode: 'off',
+    queueLength: 0,
+    currentIndex: 0,
+  }
+
+  /** @type {ReturnType<typeof setInterval> | null} */
+  ticker = null
+
+  /** @type {string[]} Mock queue backing next()/previous(), mirrors setQueue's uris. */
+  queue = []
+
+  sound = {
+    equalizer: { enabled: false, preset: -1, bandLevels: [], ready: false, levelMinMb: null, levelMaxMb: null, bands: [], presets: [] },
+    volumeBooster: { enabled: false, gainMb: 0, maxGainMb: 600, ready: false },
+  }
+
+  /**
+   * Favourite paths. Seeded with the third mock track's path, so all three `listTracks` mocks
+   * are reachable through either the seed playlist or this favourite.
+   * @type {Set<string>}
+   */
+  favoritePaths = new Set(['Music/kefi-qa/vol2/Odi.mp3'])
+
+  get playlists() { return mockLibrary.playlists }
+  set playlists(value) { mockLibrary.playlists = value }
+  get nextPlaylistId() { return mockLibrary.nextPlaylistId }
+  set nextPlaylistId(value) { mockLibrary.nextPlaylistId = value }
+  get mockTracks() { return mockLibrary.tracks }
+  set mockTracks(value) { mockLibrary.tracks = value }
 
   /** @type {import('./player').CastSettings} */
   castSettings = {

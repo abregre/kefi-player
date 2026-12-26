@@ -24,7 +24,7 @@ import { tab as libraryTab } from '../views/LibraryView.vue'
 const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
-const { tracks } = useLibrary()
+const { tracks, status: libraryStatus, load: loadLibrary, reload: reloadLibrary } = useLibrary()
 const {
   playlists,
   favoriteTracks,
@@ -150,7 +150,7 @@ async function fetchPlaylistPaths() {
 watch(() => route.params.id, fetchPlaylistPaths, { immediate: true })
 
 /**
- * Re-fetches paths when the current playlist's count drops — this happens when a track is
+ * Re-fetches paths when the current playlist's count changes — it drops when a track is
  * deleted from device storage (`TrackMenu.onDeleteFromDevice`), which calls
  * `usePlaylists.deleteFromDevice` to patch the module-level `playlists` count without a
  * route change. Without this watch, `playlistPaths` would still contain the deleted path
@@ -160,7 +160,7 @@ watch(() => route.params.id, fetchPlaylistPaths, { immediate: true })
 watch(
   () => summary.value?.count,
   (newCount, oldCount) => {
-    if (kind.value === 'user' && newCount !== undefined && oldCount !== undefined && newCount < oldCount) {
+    if (kind.value === 'user' && newCount !== undefined && oldCount !== undefined && newCount !== oldCount) {
       fetchPlaylistPaths()
     }
   },
@@ -223,8 +223,7 @@ useLongPress(trackList, {
  * resolve to a track (decision 3's missing-file case, `missingCount` above, is exactly the
  * complement of that set) — dragging can only ever touch a path the user can see, so a path
  * that never resolved to a track never appears in `resolved` at all. Those unresolved paths
- * are read straight back out of `playlistPaths.value` (already known — this reuses
- * `missingCount`'s own source rather than recomputing it) and appended after the
+ * are read from storage right before the write and appended after the
  * reordered/visible ones, so the write always carries every path this playlist held before,
  * just possibly in a new relative order for the ones the drag could actually reach.
  * Appending (rather than trying to reproduce their exact prior interleaving) is the honest
@@ -241,13 +240,23 @@ async function onDragCommit(fromIndex, toIndex) {
   const resolvedPaths = resolved.map(pathOf)
 
   const resolvedPathSet = new Set(resolvedPaths)
-  const unresolvedPaths = playlistPaths.value.filter((path) => !resolvedPathSet.has(path))
-  const newPaths = [...resolvedPaths, ...unresolvedPaths]
+  const withUnresolved = (paths) => [...resolvedPaths, ...paths.filter((path) => !resolvedPathSet.has(path))]
 
+  const id = numericId.value
   const previousPaths = playlistPaths.value
+  playlistPaths.value = withUnresolved(previousPaths)
+
+  let storedPaths
+  try {
+    ;({ paths: storedPaths } = await Player.listPlaylistPaths({ id }))
+  } catch {
+    playlistPaths.value = previousPaths
+    return
+  }
+  const newPaths = withUnresolved(storedPaths)
   playlistPaths.value = newPaths
 
-  await reorderPlaylistPaths(numericId.value, newPaths)
+  await reorderPlaylistPaths(id, newPaths)
   // reorderPlaylistPaths() never throws (usePlaylists.js's error policy): success always
   // clears errorMessage to '', so a non-empty value right after the await is the only
   // signal this particular write failed. Reverting in that case matters because the
@@ -258,6 +267,8 @@ async function onDragCommit(fromIndex, toIndex) {
     playlistPaths.value = previousPaths
   }
 }
+
+let cleaningMissing = false
 
 /**
  * "View in folder" from a playlist screen is a cross-view navigation: the Folders UI it
@@ -274,11 +285,23 @@ async function onDragCommit(fromIndex, toIndex) {
  * @param {import('../plugins/player').PlayerTrack} track
  */
 async function cleanMissing() {
-  if (kind.value !== 'user' || missingCount.value === 0) return
-  if (!window.confirm(t('playlists.confirmCleanMissing', { count: missingCount.value }))) return
-  const survivingPaths = playlistPaths.value.filter((path) => trackByPath.value.has(path))
-  playlistPaths.value = survivingPaths
-  await cleanMissingFromPlaylist(numericId.value, survivingPaths)
+  if (cleaningMissing || kind.value !== 'user' || missingCount.value === 0) return
+  cleaningMissing = true
+  try {
+    const id = numericId.value
+    await fetchPlaylistPaths()
+    const storedPaths = playlistPaths.value
+    await loadLibrary()
+    await reloadLibrary()
+    if (libraryStatus.value !== 'ready') return
+    const missingPaths = storedPaths.filter((path) => !trackByPath.value.has(path))
+    if (id !== numericId.value || missingPaths.length === 0) return
+    if (!window.confirm(t('playlists.confirmCleanMissing', { count: missingPaths.length }))) return
+    await cleanMissingFromPlaylist(id, missingPaths)
+    await fetchPlaylistPaths()
+  } finally {
+    cleaningMissing = false
+  }
 }
 
 function onViewInFolder(track) {
