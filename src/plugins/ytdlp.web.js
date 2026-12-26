@@ -266,6 +266,14 @@ export class YtdlpWeb extends WebPlugin {
     console.info('[ytdlp mock] would open in an audio player:', uri)
   }
 
+  async checkPermissions() {
+    return { notifications: 'granted' }
+  }
+
+  async requestPermissions() {
+    return { notifications: 'granted' }
+  }
+
   async getStorageLocation() {
     // Fixed default: pickStorageLocation/clearStorageLocation are not ported (see ytdlp.js),
     // so this mock never has anything else to return.

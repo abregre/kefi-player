@@ -4,6 +4,9 @@
     <string name="controls_channel_name">Χειριστήρια αναπαραγωγής</string>
     <string name="cast_channel_name">Μετάδοση σε Home Theater</string>
     <string name="cast_notification_idle">Μετάδοση στο Home Theater</string>
+    <string name="download_notification_title">Μετατροπή σε MP3</string>
+    <string name="download_notification_text">Λήψη και μετατροπή στο παρασκήνιο</string>
+    <string name="download_notification_stop_all">Διακοπή όλων</string>
     <string name="widget_description">Το τρέχον τραγούδι με αναπαραγωγή, προηγούμενο και επόμενο.</string>
     <string name="widget_idle">Δεν παίζει τίποτα</string>
     <string name="widget_play">Αναπαραγωγή</string>

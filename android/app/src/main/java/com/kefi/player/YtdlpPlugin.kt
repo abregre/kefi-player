@@ -1,5 +1,6 @@
 package com.kefi.player
 
+import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.ClipboardManager
 import android.content.Context
@@ -12,6 +13,7 @@ import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
+import com.getcapacitor.annotation.Permission
 import com.kefi.player.library.LibraryDatabase
 import com.kefi.player.library.Playlist
 import com.kefi.player.library.PlaylistItem
@@ -38,14 +40,36 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
-@CapacitorPlugin(name = "Ytdlp")
+@CapacitorPlugin(
+    name = "Ytdlp",
+    permissions = [
+        Permission(alias = "notifications", strings = [Manifest.permission.POST_NOTIFICATIONS]),
+    ],
+)
 class YtdlpPlugin : Plugin() {
 
-    private companion object {
-        val downloadSlots = Semaphore(2)
-        val listMutex = Mutex()
-        val listTargets = HashMap<String, ListTarget>()
-        val jobs = ConcurrentHashMap<String, Job>()
+    companion object {
+        private val downloadSlots = Semaphore(2)
+        private val listMutex = Mutex()
+        private val listTargets = HashMap<String, ListTarget>()
+        private val jobs = ConcurrentHashMap<String, Job>()
+
+        @Volatile
+        private var attached: YtdlpPlugin? = null
+
+        fun cancelAll() {
+            val running = jobs.entries.map { it.key to it.value }
+            running.forEach { (jobId, job) ->
+                jobs.remove(jobId)
+                job.cancel()
+                attached?.notifyCancelled(jobId)
+            }
+            App.downloadScope.launch {
+                running.forEach { (jobId, _) ->
+                    runCatching { YoutubeDL.getInstance().destroyProcessById(jobId) }
+                }
+            }
+        }
     }
 
     private data class ListTarget(val playlistId: Long, val basePosition: Int)
@@ -55,6 +79,7 @@ class YtdlpPlugin : Plugin() {
     private data class HumanError(val code: String, val message: String)
 
     override fun load() {
+        attached = this
         // A share received while the app is already foregrounded produces no
         // lifecycle change, so the UI has to be told to come and collect it.
         SharedUrlHolder.setListener {
@@ -64,6 +89,7 @@ class YtdlpPlugin : Plugin() {
 
     override fun handleOnDestroy() {
         SharedUrlHolder.setListener(null)
+        if (attached === this) attached = null
     }
 
     /** Matches watch?v=, youtu.be/, /shorts/, /embed/ and /live/ forms. */
@@ -307,7 +333,7 @@ class YtdlpPlugin : Plugin() {
                 }
             } catch (t: Throwable) {
                 if (t is CancellationException || t is YoutubeDL.CanceledException || !isActive) {
-                    notifyListeners("cancelled", JSObject().apply { put("jobId", jobId) })
+                    notifyCancelled(jobId)
                     call.reject("Download cancelled", "CANCELLED")
                     if (t is CancellationException) throw t
                 } else {
@@ -334,6 +360,10 @@ class YtdlpPlugin : Plugin() {
 
         jobs[jobId] = job
         job.start()
+    }
+
+    private fun notifyCancelled(jobId: String) {
+        notifyListeners("cancelled", JSObject().apply { put("jobId", jobId) })
     }
 
     private fun notifyProgress(

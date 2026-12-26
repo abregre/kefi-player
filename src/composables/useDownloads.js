@@ -142,6 +142,13 @@ function settleOwner(itemId) {
   if (list.items.some((item) => item.status === 'done')) refreshLibrary()
 }
 
+async function askForNotifications() {
+  try {
+    const { notifications } = await Ytdlp.checkPermissions()
+    if (notifications === 'prompt') await Ytdlp.requestPermissions()
+  } catch {}
+}
+
 /**
  * @param {Job} job
  * @param {Bitrate} bitrate
@@ -340,6 +347,7 @@ export function useDownloads() {
    * @returns {Promise<void>}
    */
   async function start(url, info, bitrate) {
+    await askForNotifications()
     const id = crypto.randomUUID()
     jobs.value.unshift({
       id,
@@ -370,6 +378,7 @@ export function useDownloads() {
    * @returns {Promise<void>}
    */
   async function startList(list, tracks, bitrate) {
+    await askForNotifications()
     const id = crypto.randomUUID()
     const originals = list.tracks.map((track) => toRaw(track))
     jobs.value.unshift({

@@ -132,6 +132,8 @@ import { registerPlugin } from '@capacitor/core'
  * @property {(options: { uri: string }) => Promise<void>} openFile
  *   Opens a finished file in the device's audio player, via the system chooser. Pass the
  *   `uri` from a DownloadResult.
+ * @property {() => Promise<{ notifications: import('@capacitor/core').PermissionState }>} checkPermissions
+ * @property {() => Promise<{ notifications: import('@capacitor/core').PermissionState }>} requestPermissions
  * @property {() => Promise<StorageLocationInfo>} getStorageLocation
  *   Where finished MP3s are written.
  *

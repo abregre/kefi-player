@@ -2,6 +2,7 @@ package com.kefi.player
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -21,12 +22,29 @@ class DownloadService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP_ALL) {
+            YtdlpPlugin.cancelAll()
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+
+        val stopAll = PendingIntent.getService(
+            this,
+            0,
+            Intent(this, DownloadService::class.java).setAction(ACTION_STOP_ALL),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Converting to MP3")
-            .setContentText("Downloading and encoding in the background")
+            .setContentTitle(getString(R.string.download_notification_title))
+            .setContentText(getString(R.string.download_notification_text))
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
+            .addAction(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                getString(R.string.download_notification_stop_all),
+                stopAll,
+            )
             .build()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -44,6 +62,7 @@ class DownloadService : Service() {
 
     companion object {
         private const val CHANNEL_ID = "downloads"
+        private const val ACTION_STOP_ALL = "com.kefi.player.download.STOP_ALL"
 
         // 2001, NOT ytmp3's 1001: PlaybackService pins its media notification to
         // 1001 explicitly (Media3's DefaultMediaNotificationProvider's own default,
