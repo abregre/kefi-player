@@ -263,6 +263,7 @@ export default {
   'downloader.error.offline': 'Δεν υπάρχει σύνδεση στο ίντερνετ.',
   'downloader.error.unsupported': 'Αυτός ο σύνδεσμος δεν υποστηρίζεται.',
   'downloader.error.listUnavailable': 'Αυτή η λίστα δεν μπορεί να διαβαστεί.',
+  'downloader.error.storage': 'Δώσε στο Kefi πρόσβαση στον χώρο αποθήκευσης από τις ρυθμίσεις του κινητού.',
 
   'settings.title': 'Ρυθμίσεις',
   'settings.playback.summary': 'Συνέχεια κομματιού, επόμενη λίστα',

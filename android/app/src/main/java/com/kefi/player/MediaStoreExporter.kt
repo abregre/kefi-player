@@ -9,6 +9,8 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * yt-dlp needs a plain filesystem path to write to, but app-private storage is
@@ -22,6 +24,8 @@ object MediaStoreExporter {
     /** Characters that are illegal in FAT/ext filenames or meaningful to MediaStore paths. */
     private val ILLEGAL_FILENAME_CHARS = Regex("[\\\\/:*?\"<>|]")
     private val WHITESPACE_RUN = Regex("\\s+")
+
+    private const val SCAN_TIMEOUT_SECONDS = 10L
 
     data class Exported(val uri: String, val displayName: String, val size: Long, val path: String)
 
@@ -102,7 +106,11 @@ object MediaStoreExporter {
         source.inputStream().use { input -> target.outputStream().use { input.copyTo(it) } }
 
         // Pre-Q there is no MediaStore insert, so nudge the scanner to index it.
-        MediaScannerConnection.scanFile(context, arrayOf(target.absolutePath), arrayOf("audio/mpeg"), null)
+        val scanned = CountDownLatch(1)
+        MediaScannerConnection.scanFile(
+            context, arrayOf(target.absolutePath), arrayOf("audio/mpeg")
+        ) { _, _ -> scanned.countDown() }
+        scanned.await(SCAN_TIMEOUT_SECONDS, TimeUnit.SECONDS)
 
         return Exported(
             Uri.fromFile(target).toString(),

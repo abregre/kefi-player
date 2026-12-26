@@ -33,7 +33,7 @@ import { registerPlugin } from '@capacitor/core'
 
 /**
  * @typedef {'unavailable' | 'private' | 'membersOnly' | 'ageRestricted' | 'botCheck' | 'offline'
- *   | 'unsupported' | 'listUnavailable' | 'unknown'} ErrorCode
+ *   | 'unsupported' | 'listUnavailable' | 'storage' | 'unknown'} ErrorCode
  */
 
 /**
@@ -102,6 +102,12 @@ import { registerPlugin } from '@capacitor/core'
  */
 
 /**
+ * @typedef {Object} DownloadPermissions
+ * @property {import('@capacitor/core').PermissionState} notifications
+ * @property {import('@capacitor/core').PermissionState} [storage] Android 9 and older only.
+ */
+
+/**
  * @typedef {Object} FailurePayload
  * @property {string} jobId
  * @property {string} error
@@ -132,8 +138,8 @@ import { registerPlugin } from '@capacitor/core'
  * @property {(options: { uri: string }) => Promise<void>} openFile
  *   Opens a finished file in the device's audio player, via the system chooser. Pass the
  *   `uri` from a DownloadResult.
- * @property {() => Promise<{ notifications: import('@capacitor/core').PermissionState }>} checkPermissions
- * @property {() => Promise<{ notifications: import('@capacitor/core').PermissionState }>} requestPermissions
+ * @property {() => Promise<DownloadPermissions>} checkPermissions
+ * @property {(options: { permissions: Array<'notifications' | 'storage'> }) => Promise<DownloadPermissions>} requestPermissions
  * @property {() => Promise<StorageLocationInfo>} getStorageLocation
  *   Where finished MP3s are written.
  *

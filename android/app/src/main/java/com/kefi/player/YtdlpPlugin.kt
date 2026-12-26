@@ -6,9 +6,11 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import androidx.core.content.FileProvider
 import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
+import com.getcapacitor.PermissionState
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
@@ -44,6 +46,7 @@ import java.util.concurrent.atomic.AtomicBoolean
     name = "Ytdlp",
     permissions = [
         Permission(alias = "notifications", strings = [Manifest.permission.POST_NOTIFICATIONS]),
+        Permission(alias = "storage", strings = [Manifest.permission.WRITE_EXTERNAL_STORAGE]),
     ],
 )
 class YtdlpPlugin : Plugin() {
@@ -72,6 +75,8 @@ class YtdlpPlugin : Plugin() {
         }
     }
 
+    private val needsStoragePermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
+
     private data class ListTarget(val playlistId: Long, val basePosition: Int)
 
     private data class ListEntry(val id: String, val name: String, val position: Int)
@@ -91,6 +96,9 @@ class YtdlpPlugin : Plugin() {
         SharedUrlHolder.setListener(null)
         if (attached === this) attached = null
     }
+
+    override fun getPermissionStates(): Map<String, PermissionState> =
+        super.getPermissionStates().filterKeys { it != "storage" || needsStoragePermission }
 
     /** Matches watch?v=, youtu.be/, /shorts/, /embed/ and /live/ forms. */
     private val VIDEO_ID_PATTERN =
@@ -211,6 +219,11 @@ class YtdlpPlugin : Plugin() {
         val url = call.getString("url")?.trim()
         if (url.isNullOrEmpty()) {
             call.reject("A url is required")
+            return
+        }
+
+        if (needsStoragePermission && getPermissionState("storage") != PermissionState.GRANTED) {
+            call.reject("Kefi needs storage access to save music.", "storage")
             return
         }
 

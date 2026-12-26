@@ -260,6 +260,7 @@ export default {
   'downloader.error.offline': 'No internet connection.',
   'downloader.error.unsupported': 'That link is not supported.',
   'downloader.error.listUnavailable': "This playlist can't be read.",
+  'downloader.error.storage': "Allow Kefi to use storage in your phone's settings.",
 
   'settings.title': 'Settings',
   'settings.playback.summary': 'Resume, next playlist',
