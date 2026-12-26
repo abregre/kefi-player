@@ -30,6 +30,7 @@ import com.kefi.player.library.FavoriteTrack
 import com.kefi.player.library.LibraryDatabase
 import com.kefi.player.library.Playlist
 import com.kefi.player.library.PlaylistWithCount
+import java.io.File
 import kotlin.coroutines.resume
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -50,6 +51,7 @@ import org.json.JSONObject
         Permission(alias = "audio", strings = [Manifest.permission.READ_MEDIA_AUDIO]),
         Permission(alias = "audioLegacy", strings = [Manifest.permission.READ_EXTERNAL_STORAGE]),
         Permission(alias = "notifications", strings = [Manifest.permission.POST_NOTIFICATIONS]),
+        Permission(alias = "storage", strings = [Manifest.permission.WRITE_EXTERNAL_STORAGE]),
     ],
 )
 class PlayerPlugin : Plugin() {
@@ -793,9 +795,9 @@ class PlayerPlugin : Plugin() {
      * twice across this app's `minSdk 24`..`targetSdk 36` range — there is no single call that
      * behaves correctly everywhere:
      *
-     * - `< Q` (29): apps with write access to a MediaStore row (which this app has for rows it
-     *   scanned/owns, and broadly for audio before scoped storage) can just delete it. No system
-     *   confirmation exists at this API level for this case.
+     * - `< Q` (29): needs `WRITE_EXTERNAL_STORAGE`, and `ContentResolver.delete` removes only the
+     *   row of an audio file, never the file itself, so [deleteLegacy] deletes the file first. No
+     *   system confirmation exists at this API level for this case.
      * - `== Q` (29) exactly: `ContentResolver.delete` can throw [RecoverableSecurityException]
      *   for a row this app doesn't already have write access to. Unlike every exception this
      *   file otherwise treats as a hard failure, this one carries a [android.app.PendingIntent]
@@ -823,6 +825,12 @@ class PlayerPlugin : Plugin() {
     @PluginMethod
     fun deleteTracks(call: PluginCall) {
         val uris = call.requiredUris() ?: return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+            getPermissionState("storage") != PermissionState.GRANTED
+        ) {
+            requestPermissionForAlias("storage", call, "deletePermissionCallback")
+            return
+        }
 
         App.scope.launch {
             val deleted = mutableListOf<String>()
@@ -845,9 +853,9 @@ class PlayerPlugin : Plugin() {
                 } else {
                     for (uriString in uris) {
                         val uri = Uri.parse(uriString)
-                        val rows = if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q) {
+                        val gone = if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q) {
                             try {
-                                resolver.delete(uri, null, null)
+                                resolver.delete(uri, null, null) > 0
                             } catch (e: RecoverableSecurityException) {
                                 // The exception's PendingIntent only obtains PERMISSION when
                                 // approved — the delete() call above did not succeed, so it must be
@@ -857,12 +865,12 @@ class PlayerPlugin : Plugin() {
                                     cancelled = true
                                     break
                                 }
-                                resolver.delete(uri, null, null)
+                                resolver.delete(uri, null, null) > 0
                             }
                         } else {
-                            resolver.delete(uri, null, null)
+                            deleteLegacy(uri)
                         }
-                        if (rows > 0) deleted += uriString
+                        if (gone) deleted += uriString
                     }
                 }
             } catch (t: Throwable) {
@@ -875,6 +883,23 @@ class PlayerPlugin : Plugin() {
             }
             call.resolve(JSObject().put("deleted", JSArray(deleted)).put("cancelled", cancelled))
         }
+    }
+
+    @PermissionCallback
+    private fun deletePermissionCallback(call: PluginCall) {
+        if (getPermissionState("storage") == PermissionState.GRANTED) deleteTracks(call)
+        else call.reject("Storage access is needed to delete tracks")
+    }
+
+    private fun deleteLegacy(uri: Uri): Boolean {
+        val path = context.contentResolver
+            .query(uri, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null }
+            ?: return false
+        val file = File(path)
+        if (file.exists() && !file.delete()) return false
+        context.contentResolver.delete(uri, null, null)
+        return true
     }
 
     /**
