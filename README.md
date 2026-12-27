@@ -275,7 +275,8 @@ repository. If its tag is newer than the installed version, a sheet offers it on
 now** it stays in Settings → About, where the check can also be run by hand or switched off.
 **Update** downloads the APK, compares it with the SHA-256 GitHub reports, checks that it is a newer
 build of this same app, and hands it to Android's installer. Android accepts it only if it is signed
-with the same key.
+with the same key. Nothing is downloaded until Android's "install unknown apps" permission is on for
+Kefi: without it the sheet asks for it every time, and checks again when you come back to the app.
 
 A release reaches users only when it is published (not a draft or pre-release), its tag is
 `vMAJOR.MINOR.PATCH`, and one `.apk` is attached. The sheet shows the first four bullets of the

@@ -94,6 +94,10 @@ class UpdaterPlugin : Plugin() {
             call.reject("A url and a sha256 are required")
             return
         }
+        if (!installsAllowed()) {
+            call.rejectWithoutPermission()
+            return
+        }
         downloadJob?.cancel()
         downloadJob = App.downloadScope.launch {
             try {
@@ -121,6 +125,10 @@ class UpdaterPlugin : Plugin() {
 
     @PluginMethod
     fun install(call: PluginCall) {
+        if (!installsAllowed()) {
+            call.rejectWithoutPermission()
+            return
+        }
         val file = folder.listFiles()?.firstOrNull { it.extension == "apk" }
         if (file == null) {
             call.reject("There is no downloaded update")
@@ -200,6 +208,10 @@ class UpdaterPlugin : Plugin() {
         val installed = manager.getPackageInfo(context.packageName, 0)
         return candidate.packageName == context.packageName &&
             PackageInfoCompat.getLongVersionCode(candidate) > PackageInfoCompat.getLongVersionCode(installed)
+    }
+
+    private fun PluginCall.rejectWithoutPermission() {
+        reject("Installing apps is not allowed", "permission")
     }
 
     private fun PluginCall.rejectWith(message: String, cause: Throwable) {

@@ -42,8 +42,9 @@ const title = computed(
 const HOME_ASSISTANT_HOLD_MS = 3000
 let holdTimer = null
 
-function startHold() {
+function startHold(event) {
   cancelHold()
+  event.target.releasePointerCapture(event.pointerId)
   holdTimer = setTimeout(() => router.push('/settings/home-assistant'), HOME_ASSISTANT_HOLD_MS)
 }
 
@@ -119,6 +120,7 @@ async function addWidget() {
         v-for="category in categories.filter((item) => !item.hidden)"
         :key="category.id"
         class="option category"
+        draggable="false"
         :to="`/settings/${category.id}`"
       >
         <span class="category-text">
@@ -401,6 +403,7 @@ async function addWidget() {
 
 .about {
   padding: 0.9rem;
+  touch-action: none;
 }
 
 .app-name {

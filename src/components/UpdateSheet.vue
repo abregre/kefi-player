@@ -18,6 +18,7 @@ const primary = computed(
     ({
       offer: { label: t('update.start'), run: start },
       permission: { label: t('update.permission.continue'), run: allowInstalls },
+      denied: { label: t('update.denied.continue'), run: allowInstalls },
       ready: { label: t('update.install'), run: install },
       error: { label: t('update.retry'), run: start },
     })[step.value],

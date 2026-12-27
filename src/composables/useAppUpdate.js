@@ -101,10 +101,29 @@ async function start() {
   }
 }
 
+function needsPermission() {
+  return step.value === 'permission' || step.value === 'denied'
+}
+
+async function continueIfAllowed() {
+  if (!needsPermission()) return
+  const { allowed } = await Updater.canInstall()
+  if (allowed && needsPermission()) await download()
+}
+
+function fail(error) {
+  step.value = error?.code === 'permission' ? 'permission' : 'error'
+  sheetOpen.value = true
+}
+
 async function allowInstalls() {
   try {
+    await continueIfAllowed()
+    if (!needsPermission()) return
     const { allowed } = await Updater.requestInstallPermission()
+    if (!needsPermission()) return
     if (allowed) await download()
+    else step.value = 'denied'
   } catch {
     step.value = 'error'
   }
@@ -120,19 +139,16 @@ async function download() {
     step.value = 'ready'
     sheetOpen.value = true
     await Updater.install()
-  } catch {
-    if (run !== downloadRun) return
-    step.value = 'error'
-    sheetOpen.value = true
+  } catch (error) {
+    if (run === downloadRun) fail(error)
   }
 }
 
 async function install() {
   try {
     await Updater.install()
-  } catch {
-    step.value = 'error'
-    sheetOpen.value = true
+  } catch (error) {
+    fail(error)
   }
 }
 
@@ -163,7 +179,10 @@ async function initializeAppUpdate() {
   void Updater.addListener('progress', (event) => {
     percent.value = event.percent
   })
-  void CapacitorApp.addListener('resume', checkAutomatically)
+  void CapacitorApp.addListener('resume', () => {
+    void continueIfAllowed().catch(fail)
+    void checkAutomatically()
+  })
   try {
     const [auto, stored] = await Promise.all([
       Preferences.get({ key: PREF_AUTO }),
