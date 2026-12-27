@@ -47,6 +47,7 @@ export function useHorizontalSwipe(target, { onSwipe, ignore }) {
   function onEnd(event) {
     if (!tracking) return
     tracking = false
+    if (event.defaultPrevented) return
     const touch = event.changedTouches[0]
     if (!touch) return
     const dx = touch.clientX - startX

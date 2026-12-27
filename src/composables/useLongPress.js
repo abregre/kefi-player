@@ -1,10 +1,11 @@
 import { onBeforeUnmount, watch } from 'vue'
+import { HOLD_SLOP_PX } from './useDragReorder'
 
 const HOLD_MS = 450
-const MOVE_CANCEL_PX = 10
 
-export function useLongPress(container, { selector, ignore, isBlocked, onLongPress }) {
+export function useLongPress(container, { selector, ignore, isBlocked, pickUp, onLongPress }) {
   let timer = null
+  let heldRow = null
   let startX = 0
   let startY = 0
   let swallowClick = false
@@ -12,6 +13,7 @@ export function useLongPress(container, { selector, ignore, isBlocked, onLongPre
   function cancel() {
     clearTimeout(timer)
     timer = null
+    heldRow = null
   }
 
   function onStart(event) {
@@ -26,19 +28,30 @@ export function useLongPress(container, { selector, ignore, isBlocked, onLongPre
     timer = setTimeout(() => {
       timer = null
       swallowClick = true
-      onLongPress(row)
+      if (pickUp?.(row)) heldRow = row
+      else onLongPress(row)
     }, HOLD_MS)
   }
 
   function onMove(event) {
-    if (timer === null) return
+    if (timer === null && heldRow === null) return
     const touch = event.touches[0]
     if (
-      Math.abs(touch.clientX - startX) > MOVE_CANCEL_PX ||
-      Math.abs(touch.clientY - startY) > MOVE_CANCEL_PX
+      Math.abs(touch.clientX - startX) > HOLD_SLOP_PX ||
+      Math.abs(touch.clientY - startY) > HOLD_SLOP_PX
     ) {
       cancel()
     }
+  }
+
+  function onEnd(event) {
+    const row = event.touches.length === 0 ? heldRow : null
+    cancel()
+    if (row) onLongPress(row)
+  }
+
+  function onContextMenu(event) {
+    if (timer !== null || swallowClick) event.preventDefault()
   }
 
   function onClick(event) {
@@ -51,8 +64,9 @@ export function useLongPress(container, { selector, ignore, isBlocked, onLongPre
   function attach(element) {
     element.addEventListener('touchstart', onStart, { passive: true })
     element.addEventListener('touchmove', onMove, { passive: true })
-    element.addEventListener('touchend', cancel, { passive: true })
+    element.addEventListener('touchend', onEnd, { passive: true })
     element.addEventListener('touchcancel', cancel, { passive: true })
+    element.addEventListener('contextmenu', onContextMenu)
     element.addEventListener('click', onClick, { capture: true })
   }
 
@@ -60,8 +74,9 @@ export function useLongPress(container, { selector, ignore, isBlocked, onLongPre
     cancel()
     element.removeEventListener('touchstart', onStart)
     element.removeEventListener('touchmove', onMove)
-    element.removeEventListener('touchend', cancel)
+    element.removeEventListener('touchend', onEnd)
     element.removeEventListener('touchcancel', cancel)
+    element.removeEventListener('contextmenu', onContextMenu)
     element.removeEventListener('click', onClick, { capture: true })
   }
 

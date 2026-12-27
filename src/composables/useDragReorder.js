@@ -16,10 +16,12 @@ const EDGE_PX = 72
  */
 const MAX_AUTO_SCROLL_PX = 14
 
+export const HOLD_SLOP_PX = 10
+
 /**
- * Wires a drag-by-handle row-reorder gesture onto `container`. A touch that starts on
- * `handle` picks the row up on its first move, with no hold; a touch anywhere else on the row
- * is left alone, so the list keeps scrolling normally.
+ * Wires a row-reorder gesture onto `container`. A touch that starts on `handle` picks the row
+ * up on its first move, with no hold; a touch anywhere else on the row is left alone, so the
+ * list keeps scrolling normally, until `useLongPress` calls `pickUp` for a finger that held still.
  *
  * Because the browser's own scrolling is suppressed for the duration, the gesture has to
  * provide its own: while a row is carried, holding the finger near the scroller's top or
@@ -33,15 +35,15 @@ const MAX_AUTO_SCROLL_PX = 14
  *   ancestor of the touched element — the caller decides which lists' rows carry that
  *   attribute (e.g. leaving it off for a non-reorderable list disables this gesture there
  *   for free, with no extra flag to thread through).
- * @param {{ rowCount: () => number, onDrop: (fromIndex: number, toIndex: number) => void, handle: string, minIndex?: () => number }} options
+ * @param {{ rowCount: () => number, onDrop: (fromIndex: number, toIndex: number) => void, handle: string, minIndex?: () => number, canHold?: () => boolean }} options
  *   `rowCount` reads the current row count live (not captured once) so it stays correct if
  *   the list's length changes while unrelated to any drag in progress. `onDrop` fires once,
  *   only when a completed drag actually changed the target slot; the caller owns turning
  *   that index pair into a real reorder + persistence. `handle` is the CSS selector of the
  *   grip inside each row. `minIndex` is the first slot a row may land in (the queue's played
- *   and current rows never move).
+ *   and current rows never move). `canHold` says whether `pickUp` may lift a row right now.
  */
-export function useDragReorder(container, { rowCount, onDrop, handle, minIndex = () => 0 }) {
+export function useDragReorder(container, { rowCount, onDrop, handle, minIndex = () => 0, canHold = () => false }) {
   const dragIndex = ref(null)
   const dragOffset = ref(0)
   // Measured once per gesture, from the actual row that was pressed — this assumes every
@@ -49,6 +51,7 @@ export function useDragReorder(container, { rowCount, onDrop, handle, minIndex =
   // measurement is enough to convert `dragOffset` into "how many rows has it crossed".
   const rowHeight = ref(0)
 
+  let startX = 0
   let startY = 0
   let startIndex = null
   /** The element that actually scrolls the list, resolved per gesture (see `scrollerFor`). */
@@ -58,8 +61,9 @@ export function useDragReorder(container, { rowCount, onDrop, handle, minIndex =
   /** Latest finger Y, kept because the auto-scroll loop runs between touchmove events. */
   let lastTouchY = 0
   let rafId = null
-  /** 'idle' | 'armed' (finger down on the handle, waiting for the first move) | 'dragging'
-   *  (committed, following the finger). */
+  /** 'idle' | 'armed' (finger down on the handle, waiting for the first move) | 'held'
+   *  (lifted by `pickUp`, still within `HOLD_SLOP_PX`) | 'dragging' (committed, following the
+   *  finger). */
   let phase = 'idle'
 
   const targetIndex = computed(() => {
@@ -150,17 +154,31 @@ export function useDragReorder(container, { rowCount, onDrop, handle, minIndex =
       reset()
       return
     }
+    const touch = event.touches[0]
+    startX = touch.clientX
+    startY = touch.clientY
+    lastTouchY = touch.clientY
     if (!event.target.closest?.(handle)) return
     const rowEl = event.target.closest?.('[data-row-index]')
     if (!rowEl) return
-    const touch = event.touches[0]
-    startY = touch.clientY
+    grab(rowEl)
+    phase = 'armed'
+  }
+
+  function grab(rowEl) {
     startIndex = Number(rowEl.dataset.rowIndex)
-    lastTouchY = touch.clientY
     scroller = scrollerFor(container.value)
     startScrollTop = scroller.scrollTop
-    phase = 'armed'
     rowHeight.value = rowEl.getBoundingClientRect().height
+  }
+
+  function pickUp(element) {
+    const rowEl = element.closest('[data-row-index]')
+    if (phase !== 'idle' || !rowEl || !canHold()) return false
+    grab(rowEl)
+    dragIndex.value = startIndex
+    phase = 'held'
+    return true
   }
 
   function onMove(event) {
@@ -169,7 +187,8 @@ export function useDragReorder(container, { rowCount, onDrop, handle, minIndex =
     if (!touch) return
     const dy = touch.clientY - startY
 
-    if (phase === 'armed') {
+    const leftSlop = Math.abs(dy) > HOLD_SLOP_PX || Math.abs(touch.clientX - startX) > HOLD_SLOP_PX
+    if (phase === 'armed' || (phase === 'held' && leftSlop)) {
       phase = 'dragging'
       dragIndex.value = startIndex
       // Only now, once the drag is real, does the list start scrolling itself — an armed
@@ -178,7 +197,8 @@ export function useDragReorder(container, { rowCount, onDrop, handle, minIndex =
       rafId = requestAnimationFrame(tickAutoScroll)
     }
 
-    // phase is 'dragging' below this line (just entered above, or already was).
+    // phase is 'held' or 'dragging' below this line. Even inside the slop the browser must not
+    // start scrolling, or it cancels the touch.
     event.preventDefault()
     lastTouchY = touch.clientY
     // `dy` alone is how far the FINGER moved; the list may also have scrolled under it since
@@ -187,16 +207,15 @@ export function useDragReorder(container, { rowCount, onDrop, handle, minIndex =
     dragOffset.value = dy + (scroller ? scroller.scrollTop - startScrollTop : 0)
   }
 
-  function onEnd() {
+  function onEnd(event) {
+    if ((phase === 'held' || phase === 'dragging') && event.cancelable) event.preventDefault()
     if (phase === 'dragging' && dragIndex.value !== null) {
       const from = dragIndex.value
       const to = targetIndex.value
       if (to !== null && to !== from) onDrop(from, to)
     }
-    // A release that never made it past 'pending'/'armed' (a tap, or a long hold that was
-    // let go without ever moving) never called preventDefault above, so the browser's own
-    // click still fires normally on whatever was actually touched — this gesture has
-    // nothing further to undo for that case, `reset()` just clears its own bookkeeping.
+    // A release that never made it past 'armed' (a tap on the handle) never called
+    // preventDefault above, so the browser's own click still fires normally.
     reset()
   }
 
@@ -219,7 +238,7 @@ export function useDragReorder(container, { rowCount, onDrop, handle, minIndex =
     // anything — a passive listener silently ignores a later preventDefault() call, so
     // this can't be registered passively "just in case" and made conditional afterwards.
     element.addEventListener('touchmove', onMove, { passive: false })
-    element.addEventListener('touchend', onEnd, { passive: true })
+    element.addEventListener('touchend', onEnd, { passive: false })
     // touchcancel (e.g. an incoming call, the OS taking the gesture for something else)
     // resets exactly like a plain reset — nothing was ever committed to `onDrop`, so
     // there is no write to undo and the rendered order was never touched, only the
@@ -228,6 +247,7 @@ export function useDragReorder(container, { rowCount, onDrop, handle, minIndex =
   }
 
   function detach(element) {
+    reset()
     element.removeEventListener('touchstart', onStart)
     element.removeEventListener('touchmove', onMove)
     element.removeEventListener('touchend', onEnd)
@@ -247,5 +267,5 @@ export function useDragReorder(container, { rowCount, onDrop, handle, minIndex =
     if (container.value) detach(container.value)
   })
 
-  return { dragIndex, dragOffset, shiftFor }
+  return { dragIndex, dragOffset, shiftFor, pickUp }
 }

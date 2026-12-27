@@ -146,8 +146,8 @@ for: the accepted cost is that moving or renaming a file drops it out of every p
 and out of favourites, silently, with nothing trying to chase it back. There is no
 content hashing.
 
-**What you can do**: create, rename, and delete a playlist; add and remove tracks; tap
-**Reorder** to drag tracks by their handle inside a user-created playlist. Favorites and Recently added have a
+**What you can do**: create, rename, and delete a playlist; add and remove tracks; hold a
+track and drag it to a new place, or tap **Reorder** to drag by handles, inside a user-created playlist. Favorites and Recently added have a
 fixed order and cannot be renamed, reordered, or deleted — they are smart lists over the
 same data, not rows in the `playlists` table.
 
@@ -201,7 +201,7 @@ Open it from Now Playing to see the ordered list and jump to any track. It opens
 track that is playing, not to the top, so the upcoming entries are what fills the screen.
 
 The current track and already-played entries are protected from queue edits; upcoming entries can
-be dragged by their handle after tapping **Reorder**, swiped sideways to drop, or removed from
+be held and dragged, dragged by their handle after tapping **Reorder**, swiped sideways to drop, or removed from
 their options menu. Dragging a row to the top or bottom edge scrolls the list under it, so a track can be moved
 further than one screenful. “Play next” inserts directly after the current item, while “Add to
 queue” appends to the end.
@@ -216,13 +216,14 @@ anything before it by design.
 ## Custom song order
 
 **Custom order** in the Songs sort sheet lets you arrange the whole library by hand. It starts from
-the order on screen, **Reorder** shows the drag handles, and playback follows it. Tracks added later
+the order on screen; hold a song and drag it, or tap **Reorder** for drag handles, and playback follows it. Tracks added later
 go to the end. The order is stored as file paths in Preferences (`kefi.library.customOrder`), so
 hidden short files and tracks on a removed SD card keep their place.
 
 ## Selecting several tracks
 
 Long-press a track in Songs, Folders, a playlist or the queue to start selecting, then tap more.
+Where the order can change, selecting starts when you lift the finger; dragging instead moves the track.
 **Actions** opens the menu for all of them: favorites, add to a playlist, play next, add to queue,
 remove from the playlist or queue, delete from the device. Actions follow the order you tapped, and
 deleting several files asks Android once on Android 11 and later. Back or **Cancel** leaves it.

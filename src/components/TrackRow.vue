@@ -162,7 +162,8 @@ function onMenu() {
 }
 
 .selecting .row-menu svg,
-.reordering .row-menu svg {
+.reordering .row-menu svg,
+.carrying .row-menu svg {
   display: none;
 }
 
@@ -195,7 +196,8 @@ function onMenu() {
   touch-action: none;
 }
 
-.reordering .row-menu::before {
+.reordering .row-menu::before,
+.carrying .row-menu::before {
   content: '';
   width: 1.15rem;
   height: 0.8rem;

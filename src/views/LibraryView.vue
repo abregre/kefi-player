@@ -146,6 +146,7 @@ useLongPress(page, {
   selector: '.track-row',
   ignore: '.row-menu',
   isBlocked: () => mode.value !== null,
+  pickUp: (row) => pickUp(row),
   onLongPress: (row) => {
     const track = tracks.value.find((item) => String(item.id) === row.dataset.trackId)
     startSelect({
@@ -175,9 +176,10 @@ watch(tab, () => {
 const songList = ref(null)
 useLazyArtwork(songList, () => [tab.value, visibleTracks.value])
 
-const { dragIndex, dragOffset, shiftFor } = useDragReorder(songList, {
+const { dragIndex, dragOffset, shiftFor, pickUp } = useDragReorder(songList, {
   rowCount: () => visibleTracks.value.length,
   handle: '.reordering .row-menu',
+  canHold: () => canReorder.value,
   onDrop: (from, to) => moveInCustomOrder(visibleTracks.value[from], visibleTracks.value[to], to > from),
 })
 
@@ -446,7 +448,7 @@ async function onViewInFolder(track) {
             </button>
           </div>
 
-          <ul ref="songList" class="list">
+          <ul ref="songList" class="list" :class="{ carrying: dragIndex !== null }">
             <li
               v-for="(track, index) in visibleTracks"
               :key="track.id"
@@ -827,8 +829,9 @@ async function onViewInFolder(track) {
 .row-wrap.dragging {
   position: relative;
   z-index: 1;
-  background: var(--surface-1);
+  background: var(--surface-2);
   border-radius: 0.6rem;
+  box-shadow: 0 0.4rem 1.2rem rgb(0 0 0 / 35%);
 }
 
 @media (prefers-reduced-motion: reduce) {

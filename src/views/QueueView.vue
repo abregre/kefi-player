@@ -114,10 +114,11 @@ async function onDrop(from, to) {
   await refreshQueue()
 }
 
-const { dragIndex, dragOffset, shiftFor } = useDragReorder(trackList, {
+const { dragIndex, dragOffset, shiftFor, pickUp } = useDragReorder(trackList, {
   rowCount: () => displayTracks.value.length,
   onDrop,
   handle: '.reordering .row-menu',
+  canHold: () => upcomingCount.value > 1,
   minIndex: () => currentIndex.value + 1,
 })
 
@@ -127,7 +128,7 @@ async function onSwipeRemove(index) {
 
 const { swipeIndex, swipeOffset, swipeProgress } = useSwipeRemove(trackList, {
   onRemove: onSwipeRemove,
-  isBlocked: () => mode.value !== null,
+  isBlocked: () => mode.value !== null || dragIndex.value !== null,
   ignore: '.row-menu',
 })
 
@@ -135,6 +136,7 @@ useLongPress(trackList, {
   selector: '.row-wrap',
   ignore: '.row-menu',
   isBlocked: () => mode.value !== null,
+  pickUp,
   onLongPress: (row) => {
     if (!row.dataset.rowIndex) return
     const index = Number(row.dataset.rowIndex)
@@ -264,7 +266,7 @@ async function onSavePlaylist() {
       <p class="hint">{{ t('queue.empty.body') }}</p>
     </div>
 
-    <ul v-else ref="trackList" class="list">
+    <ul v-else ref="trackList" class="list" :class="{ carrying: dragIndex !== null }">
       <li
         v-for="(track, index) in displayTracks"
         :key="`${index}-${track.uri}`"
@@ -441,7 +443,13 @@ async function onSavePlaylist() {
 .icon-button svg { width: 1.4rem; height: 1.4rem; }
 .list { margin: 0; padding: 0; list-style: none; }
 .row-wrap { transition: transform 0.18s ease; scroll-margin-top: calc(var(--safe-top) + 4.2rem); }
-.row-wrap.dragging { position: relative; z-index: 1; opacity: 0.92; }
+.row-wrap.dragging {
+  position: relative;
+  z-index: 1;
+  background: var(--surface-2);
+  border-radius: 0.6rem;
+  box-shadow: 0 0.4rem 1.2rem rgb(0 0 0 / 35%);
+}
 /* The swiped row rides above its neighbours so the travel reads as one row leaving the
    list, rather than as a row sliding behind the ones next to it. */
 .row-wrap.swiping { position: relative; z-index: 1; }

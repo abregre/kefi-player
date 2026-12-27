@@ -186,16 +186,18 @@ useLazyArtwork(trackList, () => [route.params.id, displayTracks.value])
  * gesture is a complete no-op there — nothing needs a runtime `if (kind === 'user')` guard
  * around the wiring itself.
  */
-const { dragIndex, dragOffset, shiftFor } = useDragReorder(trackList, {
+const { dragIndex, dragOffset, shiftFor, pickUp } = useDragReorder(trackList, {
   rowCount: () => displayTracks.value.length,
   onDrop: onDragCommit,
   handle: '.reordering .row-menu',
+  canHold: () => kind.value === 'user' && displayTracks.value.length > 1,
 })
 
 useLongPress(trackList, {
   selector: '.track-row',
   ignore: '.row-menu',
   isBlocked: () => mode.value !== null,
+  pickUp,
   onLongPress: (row) => {
     const track = displayTracks.value.find((item) => String(item.id) === row.dataset.trackId)
     startSelect({
@@ -581,7 +583,7 @@ watch(
     <!-- `data-row-index` only for a user playlist (see the useDragReorder wiring comment
          above) — that single condition is both "can this be reordered" and "does
          useDragReorder's row lookup find anything here" at once. -->
-    <ul v-else ref="trackList" class="list">
+    <ul v-else ref="trackList" class="list" :class="{ carrying: dragIndex !== null }">
       <li
         v-for="(track, index) in displayTracks"
         :key="track.id"
@@ -736,8 +738,9 @@ watch(
 .row-wrap.dragging {
   position: relative;
   z-index: 1;
-  background: var(--surface-1);
+  background: var(--surface-2);
   border-radius: 0.6rem;
+  box-shadow: 0 0.4rem 1.2rem rgb(0 0 0 / 35%);
 }
 
 /* Same vestibular-motion carve-out as MiniPlayer.vue/TrackMenu.vue: the shift is
