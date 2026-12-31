@@ -6,7 +6,7 @@ import { downloadErrorText, formatBytes, formatEta } from '../utils/format'
 const props = defineProps({
   job: { type: Object, required: true },
 })
-defineEmits(['cancel', 'remove', 'open'])
+defineEmits(['cancel', 'remove', 'open', 'crop'])
 
 const { t } = useI18n()
 
@@ -94,6 +94,18 @@ const statusLabel = computed(() => {
         :style="{ '--progress-fill': `${job.progress}%` }"
       />
       <div v-else class="progress-fill indeterminate" />
+    </div>
+
+    <div v-if="isPlayable" class="foot">
+      <button
+        type="button"
+        class="action-btn crop"
+        @click.stop="$emit('crop')"
+        @keydown.enter.stop
+        @keydown.space.stop
+      >
+        {{ t('crop.title') }}
+      </button>
     </div>
 
     <p v-if="job.error" class="error-line">{{ downloadErrorText(t, job.code, job.error) }}</p>
@@ -200,6 +212,16 @@ const statusLabel = computed(() => {
   border: 1px solid var(--border);
   background: transparent;
   color: var(--text-muted);
+}
+
+.foot {
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--border);
+}
+
+.crop {
+  min-height: 2.4rem;
+  color: var(--text);
 }
 
 .progress-track {

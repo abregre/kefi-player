@@ -7,7 +7,7 @@ const props = defineProps({
   list: { type: Object, required: true },
   progress: { type: Number, required: true },
 })
-defineEmits(['cancel', 'remove', 'retry', 'open'])
+defineEmits(['cancel', 'remove', 'retry', 'open', 'crop'])
 
 const { t } = useI18n()
 
@@ -87,7 +87,15 @@ function stateLabel(item) {
           </template>
           <template v-else>
             <span class="name">{{ item.title }}</span>
-            <span class="state" :class="item.status">{{ stateLabel(item) }}</span>
+            <button
+              v-if="item.status === 'done' && item.uri"
+              type="button"
+              class="action-btn crop"
+              @click="$emit('crop', item.id)"
+            >
+              {{ t('crop.title') }}
+            </button>
+            <span v-else class="state" :class="item.status">{{ stateLabel(item) }}</span>
           </template>
         </li>
       </ul>
@@ -166,6 +174,10 @@ function stateLabel(item) {
   color: var(--text-muted);
   font-size: 0.78rem;
   line-height: 1.2;
+}
+
+.crop {
+  color: var(--text);
 }
 
 .progress-track {

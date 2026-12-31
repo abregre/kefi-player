@@ -485,6 +485,12 @@ export function useDownloads() {
     if (index !== -1) jobs.value.splice(index, 1)
   }
 
+  function markCropped(id, size) {
+    const job = findJob(id)
+    if (job) job.size = size
+    refreshLibrary()
+  }
+
   /**
    * Opens a finished download in the device's audio player.
    * @param {Job} job
@@ -538,6 +544,8 @@ export function useDownloads() {
     listProgress,
     waitForLibrary,
     remove,
+    findJob,
+    markCropped,
     updateEngine,
     play,
     refreshUpdateStatus,

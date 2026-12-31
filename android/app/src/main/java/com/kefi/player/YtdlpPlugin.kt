@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
@@ -16,6 +17,7 @@ import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
 import com.getcapacitor.annotation.Permission
+import com.getcapacitor.annotation.PermissionCallback
 import com.kefi.player.library.LibraryDatabase
 import com.kefi.player.library.Playlist
 import com.kefi.player.library.PlaylistItem
@@ -606,6 +608,111 @@ class YtdlpPlugin : Plugin() {
             put("uri", JSONObject.NULL)
             put("cancelled", false)
         })
+    }
+
+    @PluginMethod
+    fun openCrop(call: PluginCall) {
+        val uri = call.getString("uri")
+        if (uri.isNullOrBlank()) {
+            call.reject("A uri is required")
+            return
+        }
+        val extension = call.getString("name").orEmpty().substringAfterLast('.', "").lowercase()
+            .takeIf { it.matches(Regex("[a-z0-9]{2,4}")) } ?: "mp3"
+        App.downloadScope.launch {
+            try {
+                val source = TrackCropper.open(context, Uri.parse(uri), extension)
+                call.resolve(JSObject().apply {
+                    put("id", source.id)
+                    put("path", source.file.absolutePath)
+                    put("duration", source.durationSeconds)
+                    put("peaks", JSArray(source.peaks))
+                })
+            } catch (t: Throwable) {
+                call.rejectWith("Could not open the track: ${t.message}", t)
+            }
+        }
+    }
+
+    @PluginMethod
+    fun saveCrop(call: PluginCall) {
+        val uri = call.getString("uri")
+        if (uri.isNullOrBlank()) {
+            call.reject("A uri is required")
+            return
+        }
+        cropWith(call) { cut, original ->
+            MediaStoreExporter.replace(context, Uri.parse(uri), cut, original)
+            JSObject().put("size", cut.length())
+        }
+    }
+
+    @PluginMethod
+    fun cropRingtone(call: PluginCall) {
+        val title = call.getString("title")
+        if (title.isNullOrBlank()) {
+            call.reject("A title is required")
+            return
+        }
+        if (asksForStorage(call)) return
+        cropWith(call) { cut, _ ->
+            JSObject().put("uri", MediaStoreExporter.exportRingtone(context, cut, title))
+        }
+    }
+
+    @PluginMethod
+    fun saveCropCopy(call: PluginCall) {
+        val title = call.getString("title")
+        if (title.isNullOrBlank()) {
+            call.reject("A title is required")
+            return
+        }
+        if (asksForStorage(call)) return
+        cropWith(call, title) { cut, _ ->
+            JSObject().put("uri", MediaStoreExporter.exportCopy(context, cut, title))
+        }
+    }
+
+    private fun asksForStorage(call: PluginCall): Boolean {
+        if (!needsStoragePermission || getPermissionState("storage") == PermissionState.GRANTED) return false
+        requestPermissionForAlias("storage", call, "cropPermissionCallback")
+        return true
+    }
+
+    @PermissionCallback
+    private fun cropPermissionCallback(call: PluginCall) {
+        when {
+            getPermissionState("storage") != PermissionState.GRANTED ->
+                call.reject("Kefi needs storage access to save music.", "storage")
+            call.methodName == "cropRingtone" -> cropRingtone(call)
+            else -> saveCropCopy(call)
+        }
+    }
+
+    @PluginMethod
+    fun canSetRingtone(call: PluginCall) {
+        call.resolve(JSObject().put("allowed", Settings.System.canWrite(context)))
+    }
+
+    private fun cropWith(
+        call: PluginCall,
+        title: String? = null,
+        use: (cut: File, original: File) -> JSObject,
+    ) {
+        val id = call.getString("id")
+        val start = call.getDouble("start")
+        val end = call.getDouble("end")
+        if (id.isNullOrBlank() || start == null || end == null || start < 0 || end <= start) {
+            call.reject("An id and a valid start and end are required")
+            return
+        }
+        App.downloadScope.launch {
+            try {
+                call.resolve(TrackCropper.cut(context, id, start, end, title, use))
+            } catch (t: Throwable) {
+                call.rejectWith("Could not crop the track: ${t.message}", t)
+            }
+        }
     }
 
     @PluginMethod

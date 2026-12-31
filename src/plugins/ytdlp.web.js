@@ -266,6 +266,37 @@ export class YtdlpWeb extends WebPlugin {
     console.info('[ytdlp mock] would open in an audio player:', uri)
   }
 
+  async openCrop({ uri }) {
+    const track = mockLibrary.tracks.find((candidate) => candidate.uri === uri)
+    if (!track) throw new Error('Could not open the track')
+    await delay(300)
+    const duration = track.durationMs / 1000
+    const levels = Array.from({ length: Math.ceil(duration * 20) }, (_, index) => mockLevel(index / 20))
+    return { id: crypto.randomUUID(), path: mockAudio(levels), duration, peaks: levels }
+  }
+
+  async saveCrop({ uri, start, end }) {
+    const track = mockLibrary.tracks.find((candidate) => candidate.uri === uri)
+    await delay(300)
+    track.size = Math.round((track.size * (end - start) * 1000) / track.durationMs)
+    track.durationMs = Math.round((end - start) * 1000)
+    return { size: track.size }
+  }
+
+  async saveCropCopy({ title, start, end }) {
+    await delay(300)
+    return { uri: this.saveToLibrary(title, end - start, 192).uri }
+  }
+
+  async cropRingtone() {
+    await delay(300)
+    return { uri: 'mock://ringtone' }
+  }
+
+  async canSetRingtone() {
+    return { allowed: true }
+  }
+
   async checkPermissions() {
     return { notifications: 'granted' }
   }
@@ -300,6 +331,36 @@ export class YtdlpWeb extends WebPlugin {
 /** @param {number} ms */
 function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+function mockLevel(seconds) {
+  if (seconds < 21) return Math.sin(seconds * 2.1) + Math.sin(seconds * 5.3) * 0.6 > 0.1 ? 30 : 4
+  return Math.round(60 + 40 * Math.abs(Math.sin(seconds * 3)))
+}
+
+function mockAudio(levels) {
+  const rate = 8000
+  const samples = levels.length * (rate / 20)
+  const bytes = new Uint8Array(44 + samples)
+  const view = new DataView(bytes.buffer)
+  const text = (at, value) => [...value].forEach((char, index) => view.setUint8(at + index, char.charCodeAt(0)))
+  text(0, 'RIFF')
+  view.setUint32(4, 36 + samples, true)
+  text(8, 'WAVEfmt ')
+  view.setUint32(16, 16, true)
+  view.setUint16(20, 1, true)
+  view.setUint16(22, 1, true)
+  view.setUint32(24, rate, true)
+  view.setUint32(28, rate, true)
+  view.setUint16(32, 1, true)
+  view.setUint16(34, 8, true)
+  text(36, 'data')
+  view.setUint32(40, samples, true)
+  for (let at = 0; at < samples; at++) {
+    const level = levels[Math.floor(at / (rate / 20))] / 100
+    bytes[44 + at] = 128 + Math.round(Math.sin((at / rate) * 2 * Math.PI * 220) * 60 * level)
+  }
+  return URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }))
 }
 
 /** @param {string} url */

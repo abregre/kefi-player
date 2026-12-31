@@ -153,9 +153,10 @@ same data, not rows in the `playlists` table.
 
 **The track options menu**: reached from a kebab button on every track row, and from Now
 Playing — the same menu either way: Favourite/Unfavourite, Add to playlist, Set as
-ringtone, Set as notification, View in folder, File details, Delete from device. There is
+ringtone, Set as notification, Trim, View in folder, File details, Delete from device. There is
 deliberately no one-tap heart anywhere in the UI; favouriting only happens through this
-menu. Setting a ringtone needs Android's `WRITE_SETTINGS` special permission, which the OS
+menu. Trim keeps one stretch of a track and saves it as a new file in `Music/Kefi` or as the
+ringtone; the original file is not changed. Setting a ringtone needs Android's `WRITE_SETTINGS` special permission, which the OS
 grants only through a trip to its own Settings app, never through the normal
 runtime-permission dialog — so the first attempt sends the user there instead of simply
 failing.

@@ -138,6 +138,11 @@ import { registerPlugin } from '@capacitor/core'
  * @property {(options: { uri: string }) => Promise<void>} openFile
  *   Opens a finished file in the device's audio player, via the system chooser. Pass the
  *   `uri` from a DownloadResult.
+ * @property {(options: { uri: string, name?: string }) => Promise<{ id: string, path: string, duration: number, peaks: number[] }>} openCrop
+ * @property {(options: { id: string, uri: string, start: number, end: number }) => Promise<{ size: number }>} saveCrop
+ * @property {(options: { id: string, title: string, start: number, end: number }) => Promise<{ uri: string }>} saveCropCopy
+ * @property {(options: { id: string, title: string, start: number, end: number }) => Promise<{ uri: string }>} cropRingtone
+ * @property {() => Promise<{ allowed: boolean }>} canSetRingtone
  * @property {() => Promise<DownloadPermissions>} checkPermissions
  * @property {(options: { permissions: Array<'notifications' | 'storage'> }) => Promise<DownloadPermissions>} requestPermissions
  * @property {() => Promise<StorageLocationInfo>} getStorageLocation

@@ -1,5 +1,6 @@
 <script setup>
 import { computed, nextTick, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { useI18n } from '../i18n'
 import { usePlaylists } from '../composables/usePlaylists'
 import { useTrackMenu } from '../composables/useTrackMenu'
@@ -49,6 +50,7 @@ import { formatBytes, formatMs } from '../utils/format'
 const emit = defineEmits(['view-in-folder'])
 
 const { t } = useI18n()
+const router = useRouter()
 const {
   playlists,
   isFavorite,
@@ -387,6 +389,12 @@ async function onRemoveFromPlaylist() {
   }
 }
 
+function onCrop() {
+  const { id } = activeTrack.value
+  closeTrackMenu()
+  void router.push({ name: 'cropTrack', params: { id } })
+}
+
 function onViewInFolder() {
   if (!activeTrack.value) return
   // Every listener (LibraryView, PlaylistView, NowPlayingView) navigates to/within the
@@ -583,6 +591,17 @@ function formatDateAdded(dateAdded) {
               </svg>
             </span>
             <span class="option-label">{{ t('trackMenu.setNotification') }}</span>
+          </button>
+
+          <button v-if="activeTrack.displayName !== undefined" type="button" class="option" :disabled="busy" @click="onCrop">
+            <span class="option-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+                <circle cx="6" cy="6.5" r="2.5" />
+                <circle cx="6" cy="17.5" r="2.5" />
+                <path d="M8.2 7.9 20 16M8.2 16.1 20 8" stroke-linecap="round" />
+              </svg>
+            </span>
+            <span class="option-label">{{ t('crop.title') }}</span>
           </button>
 
           <button type="button" class="option" @click="onViewInFolder">

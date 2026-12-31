@@ -203,6 +203,10 @@ async function handlePaste() {
   }
 }
 
+function handleCrop(id) {
+  void router.push({ name: 'crop', params: { id } })
+}
+
 async function handlePlay(job) {
   notice.value = ''
   try {
@@ -394,6 +398,7 @@ watch(() => route.query.sharedUrl, (shared) => {
           @remove="remove(job.id)"
           @retry="retry(job.id, $event)"
           @open="handleOpenList(job)"
+          @crop="handleCrop"
         />
         <JobCard
           v-else
@@ -401,6 +406,7 @@ watch(() => route.query.sharedUrl, (shared) => {
           @cancel="cancel(job.id)"
           @remove="remove(job.id)"
           @open="handlePlay(job)"
+          @crop="handleCrop(job.id)"
         />
       </template>
     </section>

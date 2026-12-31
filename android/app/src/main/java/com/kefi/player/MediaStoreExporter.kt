@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.webkit.MimeTypeMap
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -20,6 +21,7 @@ import java.util.concurrent.TimeUnit
 object MediaStoreExporter {
 
     private const val ALBUM_DIR = "YTMP3"
+    private const val CUT_DIR = "Kefi"
 
     /** Characters that are illegal in FAT/ext filenames or meaningful to MediaStore paths. */
     private val ILLEGAL_FILENAME_CHARS = Regex("[\\\\/:*?\"<>|]")
@@ -32,23 +34,96 @@ object MediaStoreExporter {
     fun exportMp3(context: Context, source: File, title: String): Exported {
         val displayName = "${sanitize(title)}.mp3"
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            exportViaMediaStore(context, source, displayName)
+            exportViaMediaStore(
+                context, source, displayName,
+                "${Environment.DIRECTORY_MUSIC}/$ALBUM_DIR", MediaStore.Audio.AudioColumns.IS_MUSIC,
+            )
         } else {
             exportViaLegacyFile(context, source, displayName)
         }
     }
 
-    private fun exportViaMediaStore(context: Context, source: File, displayName: String): Exported {
+    fun exportRingtone(context: Context, source: File, title: String): String = exportCut(
+        context, source, title, Environment.DIRECTORY_RINGTONES, MediaStore.Audio.AudioColumns.IS_RINGTONE,
+    )
+
+    fun exportCopy(context: Context, source: File, title: String): String = exportCut(
+        context, source, title,
+        "${Environment.DIRECTORY_MUSIC}/$CUT_DIR", MediaStore.Audio.AudioColumns.IS_MUSIC,
+    )
+
+    private fun exportCut(
+        context: Context,
+        source: File,
+        title: String,
+        relativeDir: String,
+        kind: String,
+    ): String {
+        val displayName = "${sanitize(title)}.${source.extension}"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            return exportViaMediaStore(context, source, displayName, relativeDir, kind).uri
+        }
+        @Suppress("DEPRECATION")
+        val dir = File(Environment.getExternalStorageDirectory(), relativeDir)
+        dir.mkdirs()
+        val target = uniqueFile(dir, displayName)
+        source.copyTo(target)
+        return scan(context, target.absolutePath)?.toString()
+            ?: throw IllegalStateException("${target.name} was not indexed")
+    }
+
+    private fun mimeTypeOf(name: String): String? =
+        MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', ""))
+
+    fun replace(context: Context, uri: Uri, source: File, original: File) {
+        try {
+            overwrite(context, uri, source)
+        } catch (t: Throwable) {
+            runCatching { overwrite(context, uri, original) }
+            throw t
+        }
+        pathOnDisk(context, uri)?.let { scan(context, it) }
+    }
+
+    private fun overwrite(context: Context, uri: Uri, source: File) {
+        context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+            source.inputStream().use { it.copyTo(out) }
+        } ?: throw IllegalStateException("Could not open $uri for writing")
+    }
+
+    private fun pathOnDisk(context: Context, uri: Uri): String? {
+        if (uri.scheme == "file") return uri.path
+        return context.contentResolver
+            .query(uri, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null }
+    }
+
+    private fun scan(context: Context, path: String): Uri? {
+        val scanned = CountDownLatch(1)
+        var indexed: Uri? = null
+        MediaScannerConnection.scanFile(context, arrayOf(path), arrayOf(mimeTypeOf(path))) { _, uri ->
+            indexed = uri
+            scanned.countDown()
+        }
+        scanned.await(SCAN_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        return indexed
+    }
+
+    private fun exportViaMediaStore(
+        context: Context,
+        source: File,
+        displayName: String,
+        relativeDir: String,
+        kind: String,
+    ): Exported {
         val resolver = context.contentResolver
         val collection = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
 
-        val relativeDir = "${Environment.DIRECTORY_MUSIC}/$ALBUM_DIR"
-
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
-            put(MediaStore.MediaColumns.MIME_TYPE, "audio/mpeg")
+            mimeTypeOf(displayName)?.let { put(MediaStore.MediaColumns.MIME_TYPE, it) }
             put(MediaStore.MediaColumns.RELATIVE_PATH, relativeDir)
-            put(MediaStore.Audio.AudioColumns.IS_MUSIC, 1)
+            put(kind, 1)
             // Hides the row from music players until the bytes are actually there.
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
@@ -106,11 +181,7 @@ object MediaStoreExporter {
         source.inputStream().use { input -> target.outputStream().use { input.copyTo(it) } }
 
         // Pre-Q there is no MediaStore insert, so nudge the scanner to index it.
-        val scanned = CountDownLatch(1)
-        MediaScannerConnection.scanFile(
-            context, arrayOf(target.absolutePath), arrayOf("audio/mpeg")
-        ) { _, _ -> scanned.countDown() }
-        scanned.await(SCAN_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        scan(context, target.absolutePath)
 
         return Exported(
             Uri.fromFile(target).toString(),
@@ -122,11 +193,12 @@ object MediaStoreExporter {
 
     /** MediaStore de-duplicates names itself on Q+; pre-Q we have to do it. */
     private fun uniqueFile(dir: File, displayName: String): File {
-        val base = displayName.removeSuffix(".mp3")
+        val base = displayName.substringBeforeLast('.')
+        val extension = displayName.substringAfterLast('.')
         var candidate = File(dir, displayName)
         var n = 1
         while (candidate.exists()) {
-            candidate = File(dir, "$base ($n).mp3")
+            candidate = File(dir, "$base ($n).$extension")
             n++
         }
         return candidate

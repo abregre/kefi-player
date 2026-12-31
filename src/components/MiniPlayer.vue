@@ -32,7 +32,7 @@ watch(
  * outside <RouterView> precisely so navigation never remounts it), it just has
  * nothing to say while the full player is on screen.
  */
-const hidden = computed(() => route.path === '/now-playing')
+const hidden = computed(() => route.path === '/now-playing' || route.name === 'crop' || route.name === 'cropTrack')
 
 const cover = computed(() => (track.value ? artwork.value[track.value.id] : null))
 /** Snapshot first (it is the playing truth), library second, placeholder last. */

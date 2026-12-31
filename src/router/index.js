@@ -1,5 +1,6 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { App as CapacitorApp } from '@capacitor/app'
+import CropView from '../views/CropView.vue'
 import DownloaderView from '../views/DownloaderView.vue'
 import LibraryView from '../views/LibraryView.vue'
 import NowPlayingView from '../views/NowPlayingView.vue'
@@ -9,10 +10,12 @@ import SettingsView from '../views/SettingsView.vue'
 import EqualizerView from '../views/EqualizerView.vue'
 import VolumeBoosterView from '../views/VolumeBoosterView.vue'
 import { unlocked } from '../composables/useEasterEgg'
+import { useLibrary } from '../composables/useLibrary'
 import { usePlaylists } from '../composables/usePlaylists'
 import { useTrackMenu } from '../composables/useTrackMenu'
 import { useListMode } from '../composables/useListMode'
 import { useAppUpdate } from '../composables/useAppUpdate'
+import { useCrop } from '../composables/useCrop'
 import { useDownloads } from '../composables/useDownloads'
 import { sortSheetOpen } from '../views/LibraryView.vue'
 
@@ -26,7 +29,9 @@ const { playlists } = usePlaylists()
 const { isOpen: trackMenuOpen, closeTrackMenu } = useTrackMenu()
 const { mode: listMode, sheetOpen: selectionSheetOpen, exitListMode } = useListMode()
 const { sheetOpen: updateSheetOpen, closeSheet: closeUpdateSheet } = useAppUpdate()
-const { listSheetOpen } = useDownloads()
+const { listSheetOpen, findJob } = useDownloads()
+const { cropDialog } = useCrop()
+const { tracks } = useLibrary()
 
 /**
  * Hash history, not web history: Capacitor serves the bundle from a local origin
@@ -39,6 +44,7 @@ export const router = createRouter({
   routes: [
     { path: '/', redirect: '/library' },
     { path: '/library', name: 'library', component: LibraryView },
+    { path: '/library/crop/:id', name: 'cropTrack', component: CropView },
     { path: '/now-playing', name: 'nowPlaying', component: NowPlayingView },
     { path: '/queue', name: 'queue', component: QueueView },
     { path: '/playlist/:id', name: 'playlist', component: PlaylistView },
@@ -51,6 +57,7 @@ export const router = createRouter({
     { path: '/settings/volume-booster', name: 'volumeBooster', component: VolumeBoosterView },
     // Guarded below: unlocked users only. Locked users are redirected to /library.
     { path: '/downloader', name: 'downloader', component: DownloaderView },
+    { path: '/downloader/crop/:id', name: 'crop', component: CropView },
     // Anything unknown (a stale hash after an update) lands on the default tab
     // rather than a blank screen.
     { path: '/:pathMatch(.*)*', redirect: '/library' },
@@ -79,6 +86,10 @@ export function wireHardwareBack() {
   CapacitorApp.addListener('backButton', () => {
     if (updateSheetOpen.value) {
       closeUpdateSheet()
+      return
+    }
+    if (cropDialog.value) {
+      cropDialog.value = null
       return
     }
     if (listSheetOpen.value) {
@@ -114,9 +125,13 @@ export function wireHardwareBack() {
 }
 
 router.beforeEach((to) => {
-  if (to.path === '/downloader' && !unlocked.value) {
+  if (to.path.startsWith('/downloader') && !unlocked.value) {
     return '/library'
   }
+  if (to.name === 'cropTrack' && !tracks.value.some((track) => String(track.id) === to.params.id)) {
+    return '/library'
+  }
+  if (to.name === 'crop' && !findJob(to.params.id)?.uri) return '/downloader'
   // Same principle as the catch-all route below, one level up: a playlist id that is not
   // 'favorites', 'recently-added' or a KNOWN user playlist (a stale link, or one deleted
   // from another screen) must never mount PlaylistView on nothing. Checked here, before the
