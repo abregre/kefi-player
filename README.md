@@ -306,6 +306,14 @@ Debug builds do not check on their own. To try the whole flow, build with
   application-scoped `MediaController`), `PlayerPlugin.kt` (the Capacitor bridge),
   `TrackSource.kt` (MediaStore) and `PlaybackStateStore.kt` (persistence).
 
+- **ffmpeg** (used for trimming) is our own audio-only build: `scripts/build-ffmpeg.sh` downloads
+  the official FFmpeg and LAME sources, checks their SHA-256 and writes `libffmpeg.so` and
+  `libffprobe.so` to `android/app/src/main/jniLibs/arm64-v8a/`. Both are LGPL, linked without any
+  GPL part. It needs the NDK version named at the top of the script. arm64 only.
+- Release builds are shrunk with R8, without renaming (`android/app/proguard-rules.pro`). Test a
+  change there with `scripts/build-apk.sh qa`, which shrinks the same way and installs next to the
+  release app.
+
 ## Assets
 
 - `npm run fonts` re-downloads Inter + Roboto (Latin, Latin Ext, Greek) into

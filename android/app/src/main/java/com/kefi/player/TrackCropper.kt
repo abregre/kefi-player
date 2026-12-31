@@ -23,7 +23,6 @@ object TrackCropper {
 
     suspend fun open(context: Context, uri: Uri, extension: String): Source = withContext(Dispatchers.IO) {
         lock.withLock {
-            App.ensureNativeToolsReady()
             workDir(context).deleteRecursively()
             workDir(context).mkdirs()
             val id = UUID.randomUUID().toString()
@@ -56,7 +55,6 @@ object TrackCropper {
         use: (cut: File, original: File) -> T,
     ): T = withContext(Dispatchers.IO) {
         lock.withLock {
-            App.ensureNativeToolsReady()
             val original = workDir(context).listFiles()?.firstOrNull { it.nameWithoutExtension == id }
                 ?: throw IllegalStateException("The track is no longer open")
             val extension = original.extension
@@ -117,18 +115,13 @@ object TrackCropper {
         arguments: List<String>,
         onOutput: (InputStream) -> Unit = { it.readBytes() },
     ) {
-        val packages = File(context.noBackupFilesDir, "youtubedl-android/packages")
         val log = File(workDir(context), "ffmpeg.log")
         val binary = File(context.applicationInfo.nativeLibraryDir, "libffmpeg.so")
         val process = ProcessBuilder(
             listOf(binary.absolutePath, "-nostdin", "-hide_banner", "-loglevel", "error") + arguments,
         )
             .redirectError(log)
-            .apply {
-                environment()["LD_LIBRARY_PATH"] =
-                    listOf("python", "ffmpeg").joinToString(":") { "$packages/$it/usr/lib" }
-                environment()["TMPDIR"] = context.cacheDir.absolutePath
-            }
+            .apply { environment()["TMPDIR"] = context.cacheDir.absolutePath }
             .start()
         try {
             process.inputStream.use(onOutput)

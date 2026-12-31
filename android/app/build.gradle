@@ -132,11 +132,17 @@ android {
             applicationIdSuffix ".dev"
         }
         release {
-            minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             if (hasKeystore) {
                 signingConfig signingConfigs.release
             }
+        }
+        qa {
+            initWith release
+            applicationIdSuffix ".dev"
+            signingConfig signingConfigs.debug
+            matchingFallbacks = ['release']
         }
     }
 
@@ -145,6 +151,10 @@ android {
     // JVM-target validation task fails.
     kotlinOptions {
         jvmTarget = '21'
+    }
+
+    sourceSets {
+        qa.res.srcDirs += 'src/debug/res'
     }
 
     packaging {
@@ -177,12 +187,9 @@ dependencies {
     // Media3: exoplayer for audio playback, session for notification/lock-screen controls.
     implementation "androidx.media3:media3-exoplayer:$media3Version"
     implementation "androidx.media3:media3-session:$media3Version"
-    // yt-dlp + a bundled Python runtime, and the matching ffmpeg build. This is
-    // the actively-maintained fork (the one Seal uses); the original arthenica
-    // ffmpeg-kit was retired and its binaries pulled from Maven Central on
-    // 2025-04-01, so ffmpeg comes from here instead.
+    // yt-dlp + a bundled Python runtime. This is the actively-maintained fork
+    // (the one Seal uses). ffmpeg is built by scripts/build-ffmpeg.sh into jniLibs.
     implementation "io.github.junkfood02.youtubedl-android:library:$youtubedlAndroidVersion"
-    implementation "io.github.junkfood02.youtubedl-android:ffmpeg:$youtubedlAndroidVersion"
     implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2"
     // Room: local database for playlists + favourites (behind the plugin bridge, Kotlin-only).
     // Annotation processing goes through kapt, not KSP -- see the apply plugin line above for why.

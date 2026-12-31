@@ -6,10 +6,11 @@ import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import com.yausername.ffmpeg.FFmpeg
+import java.io.File
 import com.yausername.youtubedl_android.YoutubeDL
 
 /**
@@ -29,6 +30,7 @@ class App : Application() {
         val prefs = getSharedPreferences("CapacitorStorage", Context.MODE_PRIVATE)
         val isUnlocked = prefs.getString("kefi.downloader.unlocked", null) == "1"
         PlayerPlugin.setShareTargetEnabled(this, isUnlocked)
+        scope.launch { File(noBackupFilesDir, "youtubedl-android/packages/ffmpeg").deleteRecursively() }
     }
 
     companion object {
@@ -55,7 +57,7 @@ class App : Application() {
             private set
 
         /**
-         * Unpacks the bundled Python runtime, yt-dlp and ffmpeg out of the APK.
+         * Unpacks the bundled Python runtime and yt-dlp out of the APK.
          * The first call costs a few seconds and ~40MB of internal storage, so it
          * stays off the main thread; later calls are free. Safe to call concurrently.
          *
@@ -69,7 +71,6 @@ class App : Application() {
                 if (isReady) return
                 withContext(Dispatchers.IO) {
                     YoutubeDL.getInstance().init(instance)
-                    FFmpeg.getInstance().init(instance)
                 }
                 isReady = true
             }

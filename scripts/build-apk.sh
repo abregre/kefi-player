@@ -4,20 +4,20 @@
 # Usage:
 #   scripts/build-apk.sh            # debug APK
 #   scripts/build-apk.sh release    # release APK (needs android/keystore.properties)
+#   scripts/build-apk.sh qa         # shrunk like release, installs next to it as .dev
 #   ABIS=arm64-v8a,x86_64 scripts/build-apk.sh   # restrict native ABIs
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
 VARIANT="${1:-debug}"
-# Empty by default: this app has no native payload of its own, so every ABI
-# Android supports is served by the same bundle and filtering saves nothing.
-# Set ABIS only once a native library with per-ABI .so files is added.
+# Empty by default: build.gradle then packages arm64-v8a, the only ABI that
+# scripts/build-ffmpeg.sh builds ffmpeg for.
 ABIS="${ABIS:-}"
 
 case "$VARIANT" in
-  debug|release) ;;
-  *) echo "Unknown variant '$VARIANT' (expected debug or release)" >&2; exit 1 ;;
+  debug|qa|release) ;;
+  *) echo "Unknown variant '$VARIANT' (expected debug, qa or release)" >&2; exit 1 ;;
 esac
 
 VARIANT_CAP="$(tr '[:lower:]' '[:upper:]' <<<"${VARIANT:0:1}")${VARIANT:1}"
