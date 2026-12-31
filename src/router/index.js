@@ -49,7 +49,7 @@ export const router = createRouter({
     { path: '/queue', name: 'queue', component: QueueView },
     { path: '/playlist/:id', name: 'playlist', component: PlaylistView },
     {
-      path: '/settings/:section(playback|sound|library|display|home-assistant|language|about)?',
+      path: '/settings/:section(home-assistant|about)?',
       name: 'settings',
       component: SettingsView,
     },

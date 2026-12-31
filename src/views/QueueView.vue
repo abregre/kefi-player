@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from '../i18n'
 import { useLibrary } from '../composables/useLibrary'
@@ -11,6 +11,8 @@ import { useSwipeRemove } from '../composables/useSwipeRemove'
 import { useTrackMenu } from '../composables/useTrackMenu'
 import { useListMode } from '../composables/useListMode'
 import { useLongPress } from '../composables/useLongPress'
+import { useCast } from '../composables/useCast'
+import { Player } from '../plugins/player'
 import { formatMs } from '../utils/format'
 import TrackRow from '../components/TrackRow.vue'
 import TrackMenu from '../components/TrackMenu.vue'
@@ -149,6 +151,10 @@ useLongPress(trackList, {
   },
 })
 
+function countLabel(count) {
+  return count === 1 ? t('library.count.song') : t('library.count.songs', { count })
+}
+
 function jumpTo(index) {
   if (index !== currentIndex.value) player.jumpToQueueIndex(index)
 }
@@ -158,6 +164,48 @@ function openOptions(track, index) {
   // ordinary menu, but never receive a queue-removal context.
   if (index > currentIndex.value) openTrackMenu(track, { queueIndex: index })
   else openTrackMenu(track)
+}
+
+const SLEEP_MINUTES = [15, 30, 45, 60]
+const cast = useCast()
+const sleep = ref({ minutes: null, remainingMs: 0, endOfTrack: false })
+const sleepOn = computed(() => sleep.value.minutes !== null || sleep.value.endOfTrack)
+const sleepLeftMs = ref(0)
+let sleepEndsAt = 0
+let sleepTick = null
+
+function applySleep(state) {
+  sleep.value = state
+  sleepEndsAt = Date.now() + state.remainingMs
+  sleepLeftMs.value = state.remainingMs
+}
+
+async function tickSleep() {
+  if (sleep.value.minutes === null) return
+  sleepLeftMs.value = Math.max(0, sleepEndsAt - Date.now())
+  if (sleepLeftMs.value === 0) applySleep(await Player.getSleepTimer())
+}
+
+watch(sheet, (open) => {
+  clearInterval(sleepTick)
+  if (open === 'menu' || open === 'sleep') sleepTick = setInterval(tickSleep, 1000)
+})
+onBeforeUnmount(() => clearInterval(sleepTick))
+
+const sleepMeta = computed(() => {
+  if (sleep.value.endOfTrack) return t('queue.sleep.atTrackEnd')
+  if (sleep.value.minutes === null) return ''
+  return formatMs(sleepLeftMs.value)
+})
+
+async function openMenu() {
+  sheet.value = 'menu'
+  applySleep(await Player.getSleepTimer())
+}
+
+async function setSleep(options) {
+  applySleep(await Player.setSleepTimer(options))
+  closeSheet()
 }
 
 function closeSheet() {
@@ -251,7 +299,7 @@ async function onSavePlaylist() {
         class="icon-button"
         :disabled="displayTracks.length === 0"
         :aria-label="t('queue.actions')"
-        @click="sheet = 'menu'"
+        @click="openMenu"
       >
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
           <circle cx="12" cy="5" r="1.7" />
@@ -303,14 +351,13 @@ async function onSavePlaylist() {
       <div v-if="sheet" class="backdrop" @click.self="closeSheet">
         <div class="sheet" role="dialog" aria-modal="true">
           <template v-if="sheet === 'menu'">
-            <button
-              type="button"
-              class="option"
-              :disabled="busy || playedCount === 0"
-              @click="onClearPlayed"
-            >
-              <span class="option-label">{{ t('queue.clearPlayed') }}</span>
-              <span class="option-note">{{ t('queue.clearPlayedNote', { count: playedCount }) }}</span>
+            <p class="sheet-title">{{ t('queue.actions') }}</p>
+            <button v-if="cast.outputTarget.value !== 'h30'" type="button" class="option" :disabled="busy" @click="sheet = 'sleep'">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z" />
+              </svg>
+              <span class="option-label">{{ t('queue.sleep') }}</span>
+              <span class="option-note" :class="{ on: sleepOn }">{{ sleepMeta }}</span>
             </button>
 
             <button
@@ -319,8 +366,24 @@ async function onSavePlaylist() {
               :disabled="busy || savableTracks.length === 0"
               @click="openSavePlaylist"
             >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 6h11M4 12h11M4 18h6M17 15v6M14 18h6" />
+              </svg>
               <span class="option-label">{{ t('queue.saveAsPlaylist') }}</span>
-              <span class="option-note">{{ t('queue.saveAsPlaylistNote', { count: savableTracks.length }) }}</span>
+              <span class="option-note">{{ countLabel(savableTracks.length) }}</span>
+            </button>
+
+            <button
+              type="button"
+              class="option"
+              :disabled="busy || playedCount === 0"
+              @click="onClearPlayed"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M5 7h14M9 7V5h6v2M7 7l1 13h8l1-13" />
+              </svg>
+              <span class="option-label">{{ t('queue.clearPlayed') }}</span>
+              <span class="option-note">{{ countLabel(playedCount) }}</span>
             </button>
 
             <button
@@ -329,7 +392,35 @@ async function onSavePlaylist() {
               :disabled="busy"
               @click="sheet = 'confirmClear'"
             >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M5 7h14M9 7V5h6v2M7 7l1 13h8l1-13" />
+              </svg>
               <span class="option-label">{{ t('queue.clearAll') }}</span>
+            </button>
+          </template>
+
+          <template v-else-if="sheet === 'sleep'">
+            <p class="sheet-title">{{ t('queue.sleep.title') }}</p>
+            <p v-if="sleep.minutes !== null" class="countdown" role="timer">{{ formatMs(sleepLeftMs) }}</p>
+            <div class="minutes">
+              <button
+                v-for="minutes in SLEEP_MINUTES"
+                :key="minutes"
+                type="button"
+                class="minute"
+                :class="{ on: sleep.minutes === minutes }"
+                :aria-label="t('queue.sleep.minutes', { minutes })"
+                :aria-pressed="sleep.minutes === minutes"
+                @click="setSleep({ minutes })"
+              >
+                {{ minutes }}΄
+              </button>
+            </div>
+            <button type="button" class="option" :aria-pressed="sleep.endOfTrack" @click="setSleep({ endOfTrack: true })">
+              <span class="option-label" :class="{ on: sleep.endOfTrack }">{{ t('queue.sleep.endOfTrack') }}</span>
+            </button>
+            <button v-if="sleepOn" type="button" class="option" @click="setSleep({})">
+              <span class="option-label">{{ t('queue.sleep.off') }}</span>
             </button>
           </template>
 
@@ -475,9 +566,12 @@ async function onSavePlaylist() {
 }
 
 .option {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
   width: 100%;
-  padding: 0.75rem 0.4rem;
+  min-height: 3rem;
+  padding: 0.6rem 0.4rem;
   border: 0;
   border-radius: 0.6rem;
   background: transparent;
@@ -485,10 +579,45 @@ async function onSavePlaylist() {
   text-align: start;
 }
 
+.option svg { flex-shrink: 0; width: 1.35rem; color: var(--text-muted); }
+.option:active { background: var(--surface-2); }
 .option:disabled { opacity: 0.4; }
-.option.danger { color: var(--danger); }
-.option-label { display: block; font-weight: 600; }
-.option-note { display: block; margin-top: 0.1rem; font-size: 0.74rem; color: var(--text-muted); }
+.option.danger,
+.option.danger svg { color: var(--danger); }
+.option-label { flex: 1; min-width: 0; }
+.option-note { flex-shrink: 0; font-variant-numeric: tabular-nums; font-size: 0.82rem; color: var(--text-muted); }
+.option-label.on,
+.option-note.on { color: var(--accent); }
+
+.countdown {
+  margin: 0.6rem 0 0.2rem;
+  color: var(--accent);
+  font: 700 2.4rem var(--font-display);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.minutes {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.5rem;
+  margin: 0.8rem 0 0.6rem;
+}
+
+.minute {
+  min-height: 3rem;
+  border: 1px solid var(--border);
+  border-radius: 0.65rem;
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.minute:active,
+.minute.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
 
 .sheet-title { margin: 0.3rem 0 0.35rem; font-weight: 700; }
 .sheet-body { margin: 0 0 0.9rem; color: var(--text-muted); font-size: 0.86rem; }

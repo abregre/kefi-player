@@ -320,9 +320,8 @@ export class PlayerWeb extends WebPlugin {
     return { ...this.state }
   }
 
-  /** Mirrors the native switch's default (on) so `npm run dev` renders the real initial state. */
-  resumeTracks = true
-  continuePlaylists = true
+  resumeTracks = false
+  continuePlaylists = false
   controlsNotification = false
   async getPlaybackSettings() {
     return {
@@ -334,6 +333,16 @@ export class PlayerWeb extends WebPlugin {
   async setResumeTracksEnabled({ enabled }) { this.resumeTracks = enabled; return this.getPlaybackSettings() }
   async setContinuePlaylistsEnabled({ enabled }) { this.continuePlaylists = enabled; return this.getPlaybackSettings() }
   async setControlsNotificationEnabled({ enabled }) { this.controlsNotification = enabled; return this.getPlaybackSettings() }
+
+  sleep = { minutes: null, endsAt: 0, endOfTrack: false }
+  async getSleepTimer() {
+    const { minutes, endsAt, endOfTrack } = this.sleep
+    return { minutes, remainingMs: minutes ? Math.max(0, endsAt - Date.now()) : 0, endOfTrack }
+  }
+  async setSleepTimer({ minutes = null, endOfTrack = false }) {
+    this.sleep = { minutes, endsAt: minutes ? Date.now() + minutes * 60_000 : 0, endOfTrack: !minutes && endOfTrack }
+    return this.getSleepTimer()
+  }
 
   async getSoundSettings() { return structuredClone(this.sound) }
   async setEqualizerEnabled({ enabled }) { this.sound.equalizer.enabled = enabled; return this.getSoundSettings() }

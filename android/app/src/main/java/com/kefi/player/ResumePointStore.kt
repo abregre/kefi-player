@@ -60,11 +60,9 @@ object ResumePointStore {
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     /**
-     * Whether resume points are recorded and applied at all. Default ON: this is the behaviour
-     * the feature was asked for, and the switch exists so it can be turned off, not so it has
-     * to be turned on.
+     * Whether resume points are recorded and applied at all. Default OFF.
      */
-    fun isEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, true)
+    fun isEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, false)
 
     /**
      * Turning the feature OFF also drops every stored point. Leaving them behind would mean a

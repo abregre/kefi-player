@@ -449,7 +449,7 @@ function formatDateAdded(dateAdded) {
       >
         <div class="sheet-header">
           <button
-            v-if="step === 'playlist' || step === 'details' || step === 'confirmDelete' || step === 'sendToHa'"
+            v-if="step !== 'menu'"
             type="button"
             class="icon-button"
             :aria-label="t('trackMenu.back')"
@@ -463,6 +463,8 @@ function formatDateAdded(dateAdded) {
             {{
               step === 'menu'
                 ? activeTrack.title
+                : step === 'sound'
+                  ? t('trackMenu.setSound')
                 : step === 'details'
                   ? t('trackMenu.fileDetails')
                   : step === 'confirmDelete'
@@ -486,7 +488,7 @@ function formatDateAdded(dateAdded) {
 
         <template v-if="step === 'menu'">
           <div class="menu-tiles">
-          <button type="button" class="option" :disabled="busy" @click="onToggleFavourite">
+          <button type="button" class="option" :class="{ on: isFavourite }" :disabled="busy" :aria-pressed="isFavourite" @click="onToggleFavourite">
             <span class="option-icon" aria-hidden="true">
               <svg
                 viewBox="0 0 24 24"
@@ -500,7 +502,7 @@ function formatDateAdded(dateAdded) {
               </svg>
             </span>
             <span class="option-label">
-              {{ isFavourite ? t('trackMenu.unfavourite') : t('trackMenu.favourite') }}
+              {{ t('trackMenu.tileFavourite') }}
             </span>
           </button>
 
@@ -511,7 +513,7 @@ function formatDateAdded(dateAdded) {
                 <path d="M17 15v6M14 18h6" />
               </svg>
             </span>
-            <span class="option-label">{{ t('trackMenu.addToPlaylist') }}</span>
+            <span class="option-label">{{ t('trackMenu.tilePlaylist') }}</span>
           </button>
 
           <button type="button" class="option" :disabled="busy" @click="onQueueAction('playNext')">
@@ -520,7 +522,7 @@ function formatDateAdded(dateAdded) {
                 <path d="M4 7h9M4 12h9M4 17h9M16 9v8M12 13h8" />
               </svg>
             </span>
-            <span class="option-label">{{ t('trackMenu.playNext') }}</span>
+            <span class="option-label">{{ t('trackMenu.tilePlayNext') }}</span>
           </button>
 
           <button type="button" class="option" :disabled="busy" @click="onQueueAction('addToQueue')">
@@ -529,9 +531,9 @@ function formatDateAdded(dateAdded) {
                 <path d="M4 7h11M4 12h11M4 17h11M18 14v7M14.5 17.5h7" />
               </svg>
             </span>
-            <span class="option-label">{{ t('trackMenu.addToQueue') }}</span>
+            <span class="option-label">{{ t('trackMenu.tileQueue') }}</span>
           </button>
-
+          </div>
           <button
             v-if="queueIndex !== null"
             type="button"
@@ -566,7 +568,7 @@ function formatDateAdded(dateAdded) {
             type="button"
             class="option"
             :disabled="busy"
-            @click="onSetAsRingtone('ringtone')"
+            @click="step = 'sound'"
           >
             <span class="option-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
@@ -574,23 +576,8 @@ function formatDateAdded(dateAdded) {
                 <path d="M13.73 21a2 2 0 0 1-3.46 0" />
               </svg>
             </span>
-            <span class="option-label">{{ t('trackMenu.setRingtone') }}</span>
-          </button>
-
-          <button
-            type="button"
-            class="option"
-            :disabled="busy"
-            @click="onSetAsRingtone('notification')"
-          >
-            <span class="option-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
-                <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
-                <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-                <circle cx="18" cy="6" r="3" fill="currentColor" stroke="none" />
-              </svg>
-            </span>
-            <span class="option-label">{{ t('trackMenu.setNotification') }}</span>
+            <span class="option-label">{{ t('trackMenu.setSound') }}</span>
+            <span class="option-meta">{{ t('trackMenu.setSoundMeta') }}</span>
           </button>
 
           <button v-if="activeTrack.displayName !== undefined" type="button" class="option" :disabled="busy" @click="onCrop">
@@ -602,17 +589,6 @@ function formatDateAdded(dateAdded) {
               </svg>
             </span>
             <span class="option-label">{{ t('crop.title') }}</span>
-          </button>
-
-          <button type="button" class="option" @click="onViewInFolder">
-            <span class="option-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
-                <path
-                  d="M3.5 7.5a2 2 0 0 1 2-2h3.2l2 2.2h7.8a2 2 0 0 1 2 2v8.3a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-10.5Z"
-                />
-              </svg>
-            </span>
-            <span class="option-label">{{ t('trackMenu.viewInFolder') }}</span>
           </button>
 
           <button
@@ -638,7 +614,7 @@ function formatDateAdded(dateAdded) {
                 <path d="M12 11v5M12 8h.01" stroke-linecap="round" />
               </svg>
             </span>
-            <span class="option-label">{{ t('trackMenu.fileDetails') }}</span>
+            <span class="option-label">{{ t('trackMenu.detailsAndFolder') }}</span>
           </button>
 
           <button type="button" class="option" :disabled="busy" @click="openConfirmDeleteStep">
@@ -647,9 +623,41 @@ function formatDateAdded(dateAdded) {
                 <path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2m2 0-.867 12.142A2 2 0 0 1 14.138 21H9.862a2 2 0 0 1-1.995-1.858L7 7" />
               </svg>
             </span>
-            <span class="option-label">{{ t('trackMenu.deleteFromDevice') }}</span>
+            <span class="option-label">{{ t('trackMenu.delete') }}</span>
           </button>
-          </div>
+        </template>
+
+        <template v-else-if="step === 'sound'">
+          <button
+            type="button"
+            class="option"
+            :disabled="busy"
+            @click="onSetAsRingtone('ringtone')"
+          >
+            <span class="option-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+                <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+                <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+              </svg>
+            </span>
+            <span class="option-label">{{ t('trackMenu.ringtone') }}</span>
+          </button>
+
+          <button
+            type="button"
+            class="option"
+            :disabled="busy"
+            @click="onSetAsRingtone('notification')"
+          >
+            <span class="option-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+                <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+                <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+                <circle cx="18" cy="6" r="3" fill="currentColor" stroke="none" />
+              </svg>
+            </span>
+            <span class="option-label">{{ t('trackMenu.notification') }}</span>
+          </button>
         </template>
 
         <template v-else-if="step === 'confirmDelete'">
@@ -678,6 +686,16 @@ function formatDateAdded(dateAdded) {
         </template>
 
         <template v-else-if="step === 'details'">
+          <button type="button" class="option" @click="onViewInFolder">
+            <span class="option-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+                <path
+                  d="M3.5 7.5a2 2 0 0 1 2-2h3.2l2 2.2h7.8a2 2 0 0 1 2 2v8.3a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-10.5Z"
+                />
+              </svg>
+            </span>
+            <span class="option-label">{{ t('trackMenu.viewInFolder') }}</span>
+          </button>
           <dl class="details-list">
             <div class="detail-row">
               <dt class="detail-label">{{ t('trackMenu.detailTitle') }}</dt>
@@ -1037,14 +1055,16 @@ function formatDateAdded(dateAdded) {
 
 .menu-tiles {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0.5rem;
-  padding: 0.25rem 0.75rem 0.45rem;
+  padding: 0.25rem 0.75rem 0.75rem;
+  margin-bottom: 0.4rem;
+  border-bottom: 1px solid var(--border);
 }
 
 .menu-tiles .option {
   min-height: 5.9rem;
-  padding: 0.6rem 0.35rem;
+  padding: 0.6rem 0.1rem;
   flex-direction: column;
   justify-content: center;
   gap: 0.45rem;
@@ -1052,6 +1072,11 @@ function formatDateAdded(dateAdded) {
   border-radius: 0.65rem;
   background: var(--surface-2);
   text-align: center;
+}
+
+.menu-tiles .option.on,
+.menu-tiles .option.on .option-icon {
+  color: var(--accent);
 }
 
 .menu-tiles .option:active {

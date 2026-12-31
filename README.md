@@ -39,7 +39,9 @@ The web layer is plain **JavaScript, not TypeScript** — deliberate: simple, fa
 - **Degrades instead of stalling.** A deleted or unreadable file is skipped, reported
   in the UI, and the queue moves on.
 
-Deliberately **not** in this version: sleep timer and playback speed.
+- A sleep timer in the queue menu: 15, 30, 45 or 60 minutes, or the end of the track.
+
+Deliberately **not** in this version: playback speed.
 
 ## Requirements
 
@@ -152,8 +154,8 @@ fixed order and cannot be renamed, reordered, or deleted — they are smart list
 same data, not rows in the `playlists` table.
 
 **The track options menu**: reached from a kebab button on every track row, and from Now
-Playing — the same menu either way: Favourite/Unfavourite, Add to playlist, Set as
-ringtone, Set as notification, Trim, View in folder, File details, Delete from device. There is
+Playing — the same menu either way: Favourite/Unfavourite, Add to playlist, Play next,
+Add to queue, Set as sound (ringtone or notification), Trim, Details and folder, Delete. There is
 deliberately no one-tap heart anywhere in the UI; favouriting only happens through this
 menu. Trim keeps one stretch of a track and saves it as a new file in `Music/Kefi` or as the
 ringtone; the original file is not changed. Setting a ringtone needs Android's `WRITE_SETTINGS` special permission, which the OS
@@ -233,7 +235,7 @@ deleting several files asks Android once on Android 11 and later. Back or **Canc
 
 Named here so the next piece of work starts from a written baseline:
 
-1. **Sleep timer and playback speed.**
+1. **Playback speed.**
 
 ## Release signing
 

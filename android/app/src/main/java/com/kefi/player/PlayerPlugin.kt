@@ -32,6 +32,7 @@ import com.kefi.player.library.Playlist
 import com.kefi.player.library.PlaylistWithCount
 import java.io.File
 import kotlin.coroutines.resume
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONObject
@@ -245,6 +246,36 @@ class PlayerPlugin : Plugin() {
         }
         ResumePointStore.setEnabled(context, enabled)
         call.resolve(playbackSettings())
+    }
+
+    @PluginMethod
+    fun getSleepTimer(call: PluginCall) {
+        App.scope.launch(Dispatchers.Main) { call.resolve(sleepTimer()) }
+    }
+
+    @PluginMethod
+    fun setSleepTimer(call: PluginCall) {
+        val minutes = call.getInt("minutes")
+        val endOfTrack = call.getBoolean("endOfTrack", false) == true
+        if (minutes != null && minutes !in 1..720) {
+            call.reject("minutes must be between 1 and 720")
+            return
+        }
+        App.scope.launch(Dispatchers.Main) {
+            when {
+                minutes != null -> SleepTimer.startMinutes(minutes)
+                endOfTrack -> SleepTimer.startEndOfTrack()
+                else -> SleepTimer.clear()
+            }
+            call.resolve(sleepTimer())
+        }
+    }
+
+    private fun sleepTimer(): JSObject = SleepTimer.state().let { state ->
+        JSObject()
+            .put("minutes", state.minutes ?: JSONObject.NULL)
+            .put("remainingMs", state.remainingMs)
+            .put("endOfTrack", state.endOfTrack)
     }
 
     @PluginMethod

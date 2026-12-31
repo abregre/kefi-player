@@ -107,6 +107,7 @@ class PlaybackService : MediaLibraryService() {
                     consecutiveErrorCount = 0
                     retriedItemIndex = -1
                     startPositionHeartbeat()
+                    SleepTimer.onPlaying()
                 } else {
                     stopPositionHeartbeat()
                 }
@@ -124,7 +125,7 @@ class PlaybackService : MediaLibraryService() {
                 persistState(player)
                 publishWidgetState(player)
                 if (events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) &&
-                    player.playbackState == Player.STATE_ENDED
+                    player.playbackState == Player.STATE_ENDED && player.playWhenReady
                 ) {
                     continueToNextPlaylist()
                 }
@@ -159,6 +160,7 @@ class PlaybackService : MediaLibraryService() {
          */
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             Log.i("KefiApp", "playWhenReady=$playWhenReady reason=$reason")
+            SleepTimer.onPlayWhenReadyChanged(reason)
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -411,6 +413,7 @@ class PlaybackService : MediaLibraryService() {
         player = exoPlayer
         exoPlayer.addListener(audioSessionListener)
         exoPlayer.addListener(stateObserver)
+        SleepTimer.attach(exoPlayer)
         AudioEffectsManager.attach(applicationContext, exoPlayer.audioSessionId)
 
         val mediaSession = MediaLibrarySession.Builder(this, exoPlayer, MediaBrowseTree(this))
@@ -570,6 +573,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        SleepTimer.detach()
         ControlsNotification.onServiceDestroyed(applicationContext)
         stopPositionHeartbeat()
         player?.let { sampleResumePoint(it) }

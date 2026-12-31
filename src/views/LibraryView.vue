@@ -30,6 +30,7 @@ import { usePlayer } from '../composables/usePlayer'
 import { usePlaylists } from '../composables/usePlaylists'
 import { useTrackMenu } from '../composables/useTrackMenu'
 import { useLazyArtwork } from '../composables/useLazyArtwork'
+import { useVisibleRows } from '../composables/useVisibleRows'
 import TrackRow from '../components/TrackRow.vue'
 import AlbumGrid from '../components/AlbumGrid.vue'
 import ArtistList from '../components/ArtistList.vue'
@@ -174,14 +175,23 @@ watch(tab, () => {
  * fresh (unobserved) rows even when the track list itself has not changed.
  */
 const songList = ref(null)
-useLazyArtwork(songList, () => [tab.value, visibleTracks.value])
-
 const { dragIndex, dragOffset, shiftFor, pickUp } = useDragReorder(songList, {
   rowCount: () => visibleTracks.value.length,
   handle: '.reordering .row-menu',
   canHold: () => canReorder.value,
   onDrop: (from, to) => moveInCustomOrder(visibleTracks.value[from], visibleTracks.value[to], to > from),
 })
+
+const { range, padding } = useVisibleRows(songList, {
+  rowCount: () => visibleTracks.value.length,
+  pinned: () => dragIndex.value,
+})
+const rows = computed(() =>
+  visibleTracks.value
+    .slice(range.value.start, range.value.end)
+    .map((track, offset) => ({ track, index: range.value.start + offset })),
+)
+useLazyArtwork(songList, () => [tab.value, rows.value])
 
 function rowShift(index) {
   return dragIndex.value === index ? dragOffset.value : shiftFor(index)
@@ -448,9 +458,9 @@ async function onViewInFolder(track) {
             </button>
           </div>
 
-          <ul ref="songList" class="list" :class="{ carrying: dragIndex !== null }">
+          <ul ref="songList" class="list" :class="{ carrying: dragIndex !== null }" :style="padding">
             <li
-              v-for="(track, index) in visibleTracks"
+              v-for="{ track, index } in rows"
               :key="track.id"
               v-memo="[
                 track,

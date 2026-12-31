@@ -32,7 +32,7 @@ const action = computed(() => {
     </button>
     <label class="option">
       <span>{{ t('update.auto') }}</span>
-      <input type="checkbox" :checked="autoCheck" @change="setAutoCheck($event.target.checked)" />
+      <input class="switch" type="checkbox" :checked="autoCheck" @change="setAutoCheck($event.target.checked)" />
     </label>
   </div>
   <p class="note">{{ t('update.auto.note') }}</p>
@@ -107,13 +107,6 @@ const action = computed(() => {
 
 .option:active {
   background: var(--surface-2);
-}
-
-.option input {
-  flex-shrink: 0;
-  width: 1.15rem;
-  height: 1.15rem;
-  accent-color: var(--accent);
 }
 
 .result {

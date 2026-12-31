@@ -22,7 +22,7 @@ function setBand(index, event) {
     <header><button class="back" type="button" :aria-label="t('sound.back')" @click="router.back()">‹</button><h1>{{ t('sound.equalizer') }}</h1></header>
     <p class="intro">{{ t('sound.equalizer.description') }}</p>
     <div v-if="equalizer" class="card">
-      <label class="row"><span>{{ t('sound.enabled') }}</span><input type="checkbox" :checked="equalizer.enabled" @change="setEqualizerEnabled($event.target.checked)"></label>
+      <label class="row"><span>{{ t('sound.enabled') }}</span><input class="switch" type="checkbox" :checked="equalizer.enabled" @change="setEqualizerEnabled($event.target.checked)"></label>
     </div>
     <p v-if="!equalizer?.ready" class="note">{{ t('sound.equalizer.notReady') }}</p>
     <template v-else>

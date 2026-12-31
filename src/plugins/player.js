@@ -168,6 +168,8 @@ import { registerPlugin } from '@capacitor/core'
  * @property {(options: { levels: number[] }) => Promise<object>} setEqualizerBandLevels
  * @property {(options: { enabled: boolean }) => Promise<object>} setVolumeBoosterEnabled
  * @property {(options: { gainMb: number }) => Promise<object>} setVolumeBoosterGain
+ * @property {() => Promise<{ minutes: number | null, remainingMs: number, endOfTrack: boolean }>} getSleepTimer
+ * @property {(options: { minutes?: number, endOfTrack?: boolean }) => Promise<{ minutes: number | null, remainingMs: number, endOfTrack: boolean }>} setSleepTimer
  * @property {() => Promise<PlaybackSettings>} getPlaybackSettings
  *   Reads the per-track resume switch. Native-owned, because PlaybackService consumes it with
  *   no WebView running.

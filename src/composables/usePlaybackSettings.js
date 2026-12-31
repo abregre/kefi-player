@@ -10,8 +10,8 @@ import { Player } from '../plugins/player'
  * the user is driving playback from a car's buttons with the app closed — there is no screen to
  * ask on at that moment, which is exactly why this is a setting and not a prompt.
  */
-const resumeTracks = ref(true)
-const continuePlaylists = ref(true)
+const resumeTracks = ref(false)
+const continuePlaylists = ref(false)
 const controlsNotification = ref(false)
 const error = ref('')
 let loaded = false
