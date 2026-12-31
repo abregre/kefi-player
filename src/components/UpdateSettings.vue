@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { useI18n } from '../i18n'
 import { useAppUpdate } from '../composables/useAppUpdate'
 
-const { t } = useI18n()
+const { locale, t } = useI18n()
 const { autoCheck, release, step, percent, checkState, checkNow, setAutoCheck, start, install, openSheet } = useAppUpdate()
 
 const current = __APP_VERSION__
@@ -19,6 +19,9 @@ const action = computed(() => {
   <div v-if="release" class="card available">
     <p class="available-title">{{ t('update.title', { version: release.version }) }}</p>
     <p class="available-meta">{{ t('update.meta', { current, size }) }}</p>
+    <ul v-if="release.highlights[locale].length" class="highlights">
+      <li v-for="line in release.highlights[locale]" :key="line">{{ line }}</li>
+    </ul>
     <button type="button" class="primary" @click="action.run">{{ action.label }}</button>
   </div>
 
@@ -59,6 +62,16 @@ const action = computed(() => {
   margin: 0.2rem 0 0.9rem;
   color: var(--text-muted);
   font-size: 0.8rem;
+}
+
+.highlights {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9rem;
+  line-height: 1.4;
 }
 
 .primary {
