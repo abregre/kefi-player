@@ -399,20 +399,18 @@ class YtdlpPlugin : Plugin() {
     private suspend fun addToList(entry: ListEntry, path: String): Long? = listMutex.withLock {
         runCatching {
             val dao = LibraryDatabase.getInstance(context).libraryDao()
-            val target = listTargets[entry.id] ?: run {
+            val target = listTargets[entry.id]?.takeIf { dao.playlistExists(it.playlistId) } ?: run {
                 val name = entry.name.trim()
                 val playlistId = dao.findPlaylistId(name)
                     ?: dao.insertPlaylist(Playlist(name = name, createdAt = System.currentTimeMillis()))
                 ListTarget(playlistId, (dao.maxPosition(playlistId) ?: -1) + 1)
                     .also { listTargets[entry.id] = it }
             }
-            dao.insertItems(
-                listOf(
-                    PlaylistItem(
-                        playlistId = target.playlistId,
-                        path = path,
-                        position = target.basePosition + entry.position,
-                    )
+            dao.insertAtPosition(
+                PlaylistItem(
+                    playlistId = target.playlistId,
+                    path = path,
+                    position = target.basePosition + entry.position,
                 )
             )
             target.playlistId

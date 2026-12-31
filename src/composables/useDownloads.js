@@ -431,6 +431,7 @@ export function useDownloads() {
       line: undefined,
     })
     unsettledLists.add(listId)
+    await askForPermissions()
     await runDownload(item, list.bitrate, { id: listId, name: list.title, position: item.position })
   }
 

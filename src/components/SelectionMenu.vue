@@ -6,7 +6,7 @@ import { usePlayer } from '../composables/usePlayer'
 import { usePlaylists } from '../composables/usePlaylists'
 
 const { t } = useI18n()
-const { scope, selecting, selected, sheetOpen, selectAll, startReorder, exitListMode } = useListMode()
+const { scope, selecting, selected, sheetOpen, selectAll, startReorder, dropSelected, exitListMode } = useListMode()
 const player = usePlayer()
 const {
   playlists,
@@ -27,8 +27,9 @@ const busy = ref(false)
 const notice = ref('')
 
 const tracks = computed(() => [...selected.values()])
+const libraryTracks = computed(() => tracks.value.filter((track) => track.displayName !== undefined))
 const inQueue = computed(() => scope.value?.kind === 'queue')
-const allFavourite = computed(() => tracks.value.length > 0 && tracks.value.every(isFavorite))
+const allFavourite = computed(() => libraryTracks.value.length > 0 && libraryTracks.value.every(isFavorite))
 const countLabel = computed(() =>
   selected.size === 1 ? t('selection.countOne') : t('selection.count', { count: selected.size }),
 )
@@ -74,7 +75,7 @@ const failure = () => (errorMessage.value ? t('trackMenu.actionFailed') : '')
 
 function onFavourite() {
   run(async () => {
-    await setFavorites(tracks.value, !allFavourite.value)
+    await setFavorites(libraryTracks.value, !allFavourite.value)
     return failure()
   })
 }
@@ -98,7 +99,7 @@ function onRemoveFromPlaylist() {
 
 function onAddTo(playlist) {
   run(async () => {
-    await addToPlaylist(playlist.id, tracks.value)
+    await addToPlaylist(playlist.id, libraryTracks.value)
     return failure()
   })
 }
@@ -108,7 +109,7 @@ function onCreateAndAdd() {
   if (!name) return
   run(async () => {
     const id = await createPlaylist(name)
-    if (id !== null) await addToPlaylist(id, tracks.value)
+    if (id !== null) await addToPlaylist(id, libraryTracks.value)
     return failure()
   })
 }
@@ -116,8 +117,10 @@ function onCreateAndAdd() {
 function onDelete() {
   run(async () => {
     const total = tracks.value.length
-    const { deleted, cancelled } = await deleteFromDevice(tracks.value)
+    const { deleted, deletedUris, cancelled } = await deleteFromDevice(tracks.value)
     if (deleted === total) return ''
+    const gone = new Set(deletedUris)
+    dropSelected((key) => gone.has(selected.get(key).uri))
     if (deleted === 0 && cancelled) return t('trackMenu.deleteCancelled')
     return t('selection.deletePartial', { done: deleted, count: total })
   })
@@ -162,7 +165,7 @@ function onDelete() {
             <button
               type="button"
               class="option"
-              :disabled="busy"
+              :disabled="busy || libraryTracks.length === 0"
               @click="onFavourite"
             >
               <span class="option-icon" aria-hidden="true">
@@ -174,7 +177,7 @@ function onDelete() {
             <button
               type="button"
               class="option"
-              :disabled="busy"
+              :disabled="busy || libraryTracks.length === 0"
               @click="openStep('playlist')"
             >
               <span class="option-icon" aria-hidden="true">

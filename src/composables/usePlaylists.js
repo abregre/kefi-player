@@ -268,7 +268,7 @@ async function cleanMissingFromPlaylist(id, paths) {
  * the file is already gone, and the worst case is a stale count that corrects itself on the
  * next `initializePlaylists()` call. A failed DELETE does throw: the caller has to say so.
  * @param {PlayerTrack[]} tracks
- * @returns {Promise<{ deleted: number, cancelled: boolean }>}
+ * @returns {Promise<{ deleted: number, deletedUris: string[], cancelled: boolean }>}
  */
 async function deleteFromDevice(tracks) {
   const { deleted, cancelled } = await Player.deleteTracks({ uris: tracks.map((track) => track.uri) })
@@ -285,7 +285,7 @@ async function deleteFromDevice(tracks) {
       errorMessage.value = messageOf(err)
     }
   }
-  return { deleted: deleted.length, cancelled }
+  return { deleted: deleted.length, deletedUris: deleted, cancelled }
 }
 
 /**

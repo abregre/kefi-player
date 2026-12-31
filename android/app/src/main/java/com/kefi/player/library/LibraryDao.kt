@@ -64,6 +64,9 @@ interface LibraryDao {
     @Query("SELECT id FROM playlists WHERE name = :name ORDER BY createdAt ASC LIMIT 1")
     suspend fun findPlaylistId(name: String): Long?
 
+    @Query("SELECT EXISTS(SELECT 1 FROM playlists WHERE id = :id)")
+    suspend fun playlistExists(id: Long): Boolean
+
     /** Renames the playlist with the given id. A no-op if no such id exists. */
     @Query("UPDATE playlists SET name = :name WHERE id = :id")
     suspend fun renamePlaylist(id: Long, name: String)
@@ -136,6 +139,20 @@ interface LibraryDao {
      */
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertItems(items: List<PlaylistItem>)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM playlist_items WHERE playlistId = :playlistId AND position = :position)")
+    suspend fun isPositionTaken(playlistId: Long, position: Int): Boolean
+
+    @Query("UPDATE playlist_items SET position = (SELECT MAX(position) + 1 FROM playlist_items WHERE playlistId = :playlistId) WHERE playlistId = :playlistId AND position = :position")
+    suspend fun moveToEnd(playlistId: Long, position: Int)
+
+    @Transaction
+    suspend fun insertAtPosition(item: PlaylistItem) {
+        if (isPositionTaken(item.playlistId, item.position)) {
+            moveToEnd(item.playlistId, item.position)
+        }
+        insertItems(listOf(item))
+    }
 
     /** Removes one item, identified by the (playlistId, path) pair. A no-op if it is absent. */
     @Query("DELETE FROM playlist_items WHERE playlistId = :playlistId AND path = :path")
